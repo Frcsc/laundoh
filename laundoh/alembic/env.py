@@ -43,6 +43,15 @@ if settings.SQLALCHEMY_DATABASE_URL.SQLALCHEMY_DATABASE_URL.scheme == "postgresq
 
 config.set_main_option("sqlalchemy.url", async_url)
 
+
+def process_revision_directives(context, revision, directives):
+    if config.cmd_opts is not None and getattr(config.cmd_opts, "autogenerate", False):
+        script = directives[0]
+        if script.upgrade_ops.is_empty():
+            directives[:] = []
+            print("No changes in schema detected, skipping migration file generation.")
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -61,6 +70,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        process_revision_directives=process_revision_directives,
     )
 
     with context.begin_transaction():
@@ -71,7 +81,11 @@ def do_run_migrations(connection: Connection) -> None:
     # Figure out the dialect being used
     dialect = connection.dialect.name  # "postgresql" | "sqlite"
 
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        process_revision_directives=process_revision_directives,
+    )
 
     with context.begin_transaction():
 
