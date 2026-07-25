@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from app.api.user import router as user_router
 
 
 @asynccontextmanager
@@ -21,6 +22,7 @@ app = FastAPI(
     title="Laundoh API",
     version="0.0.1",
     lifespan=lifespan,
+    redirect_slashes=False,
 )
 
 app.add_middleware(
@@ -30,6 +32,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(user_router, prefix="/users")
 
 @app.get("/laundoh/health", tags=["health"])
 async def root():

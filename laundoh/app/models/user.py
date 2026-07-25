@@ -1,5 +1,6 @@
 from sqlalchemy import (
-    Index, 
+    Index,
+    Integer,
     String,
     ForeignKey,
 )
@@ -12,6 +13,8 @@ class User(BaseModel):
 
     name: Mapped[str] = mapped_column(String, nullable=True)
     email: Mapped[str] = mapped_column(String, unique=True)
+    password: Mapped[str] = mapped_column(String, nullable=False)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     profile: Mapped["UserProfile"] = relationship(back_populates="user")
 
     __table_args__ = (

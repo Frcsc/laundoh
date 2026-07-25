@@ -1,0 +1,78 @@
+from app.core.settings import settings
+from datetime import (
+    datetime, 
+    timedelta, 
+    timezone
+)
+from fastapi import Depends, HTTPException, status
+import jwt
+from app.models.user import User, UserProfile
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+from pwdlib import PasswordHash
+from sqlalchemy import Row, RowMapping, delete, select
+from typing import Annotated
+from jwt.exceptions import InvalidTokenError
+JWT = settings.AUTH_JWT
+PASSWORD_HASHER = PasswordHash.recommended()
+OAuth2_SCHEME = OAuth2PasswordBearer(tokenUrl="token")
+
+def get_hashed_password(password: str):
+    return PASSWORD_HASHER.hash(password)
+
+def verify_password(password: str):
+    PASSWORD_HASHER.verify(password, get_hashed_password(password))
+
+
+async def get_user(db: AsyncSession, email: str):
+    result = await db.execute(select(User).filter_by(email=email))
+    return result.scalars().first()
+
+
+async def authenticate_user(db: AsyncSession,email: str, password: str):
+    user = await get_user(db, email, password)
+    if not user:
+        return False
+
+    if verify_password(password) is False:
+        False
+    return user
+
+
+def create_access_token(user: User):
+    to_encode = {"sub": user.email, "ver": user.token_version}
+    expire = datetime.now(timezone.utc) + timedelta(minutes=JWT.TOKEN_EXPIRE_MINS)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, JWT.SECRET_KEY, algorithm=JWT.ALGORITHM)
+    return encoded_jwt
+
+
+async def get_current_user(db: AsyncSession, token: Annotated[str, Depends(OAuth2_SCHEME)]):
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, JWT.SECRET_KEY, algorithms=[JWT.ALGORITHM])
+        email = payload.get("sub")
+        token_version = payload.get("ver")
+        if email is None or token_version is None:
+            raise credentials_exception
+    except InvalidTokenError:
+        raise credentials_exception
+    user = await get_user(db, email=email)
+    if user is None or user.token_version != token_version:
+        raise credentials_exception
+    return user
+
+
+async def revoke_all_tokens(db: AsyncSession, user: User):
+    """Invalidate every access token previously issued to this user (logout-everywhere / password change)."""
+    user.token_version += 1
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+

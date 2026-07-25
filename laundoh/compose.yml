@@ -22,6 +22,10 @@ services:
       - ./alembic:/laundoh/alembic
     environment:
       SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL: "postgresql://laundoh:laundoh@postgres:5432/laundoh"
+      AUTH_JWT__SECRET_KEY: "4a2e03713f1892a6b163d3909216d3353dedb194c7e2708fbe32fda298b30843"
+      # AUTH_JWT__TOKEN_TYPE: "bearer"
+      # AUTH_JWT__TOKEN_EXPIRE_MINS: "60"
+      # AUTH_JWT__ALGORITHM: "HS256"
     depends_on:
       - postgres
     ports:
