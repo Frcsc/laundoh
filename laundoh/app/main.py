@@ -35,7 +35,7 @@ app.add_middleware(
 
 app.include_router(user_router, prefix="/users")
 
-@app.get("/laundoh/health", tags=["health"])
+@app.get("/ai/health", tags=["health"])
 async def root():
     return {
         "status": "ok", 

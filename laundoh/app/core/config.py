@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from laundoh.app.core.settings import settings
+from app.core.settings import settings
 
 def get_engine():
     """Create and return an async SQLAlchemy engine connected to the database.

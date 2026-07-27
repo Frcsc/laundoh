@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, status
 from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Depends
-from laundoh.app.core.config import get_db as get_async_db
+from app.core.config import get_db as get_async_db
 
 router = APIRouter()
 
