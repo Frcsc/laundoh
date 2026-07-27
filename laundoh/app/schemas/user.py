@@ -1,15 +1,14 @@
 from typing import List
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, model_validator, EmailStr, Field
 
 from app.schemas.validators import field_validator
 
 class UserSchema(BaseModel):
-    username: str
-    email: str
-    password: str
+    email: EmailStr
+    password: str = Field(..., min_length=3, max_length=50)
 
     @model_validator(mode="before")
     def validate_fields(cls, values):
-        required_fields = ["username", "email", "password"]
+        required_fields = ["email", "password"]
         return field_validator(required_fields, values)

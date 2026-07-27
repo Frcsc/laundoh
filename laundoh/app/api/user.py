@@ -8,9 +8,13 @@ from app.core.config import get_db as get_async_db
 
 router = APIRouter()
 
-@router.post("/register", status_code=status.HTTP_200_OK, tags=["user"])
+@router.post(
+    "/register", 
+    status_code=status.HTTP_200_OK, 
+    tags=["user"],
+)
 async def register_user(
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    user: Annotated[UserSchema, Body(..., embedded=True)]
+    user: Annotated[UserSchema, Body(...)]
 ):
-    pass
+    return {}

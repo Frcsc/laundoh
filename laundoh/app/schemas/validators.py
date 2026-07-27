@@ -25,7 +25,8 @@ def field_validator(required_fields, attrs):
         )
 
     for field in required_fields:
-        if attrs.get(field) is None or attrs.get(field) == "":
+        value = attrs.get(field)
+        if value is None or not value.strip():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
@@ -33,5 +34,6 @@ def field_validator(required_fields, attrs):
                     "expected_fields": "None values are not allowed for fields",
                 },
             )
+        attrs[field] = value.strip()
 
     return attrs

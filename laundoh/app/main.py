@@ -33,7 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(user_router, prefix="/users")
+app.include_router(user_router, prefix="/user")
 
 @app.get("/ai/health", tags=["health"])
 async def root():
