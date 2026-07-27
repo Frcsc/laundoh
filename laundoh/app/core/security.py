@@ -6,11 +6,11 @@ from datetime import (
 )
 from fastapi import Depends, HTTPException, status
 import jwt
-from app.models.user import User, UserProfile
+from app.models.user import User
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from pwdlib import PasswordHash
-from sqlalchemy import Row, RowMapping, delete, select
+from sqlalchemy import select
 from typing import Annotated
 from jwt.exceptions import InvalidTokenError
 JWT = settings.AUTH_JWT
@@ -20,8 +20,8 @@ OAuth2_SCHEME = OAuth2PasswordBearer(tokenUrl="token")
 def get_hashed_password(password: str):
     return PASSWORD_HASHER.hash(password)
 
-def verify_password(password: str):
-    PASSWORD_HASHER.verify(password, get_hashed_password(password))
+def verify_password(password: str, hashed_password: str) -> bool:
+    return PASSWORD_HASHER.verify(password, hashed_password)
 
 
 async def get_user(db: AsyncSession, email: str):
@@ -29,22 +29,28 @@ async def get_user(db: AsyncSession, email: str):
     return result.scalars().first()
 
 
-async def authenticate_user(db: AsyncSession,email: str, password: str):
-    user = await get_user(db, email, password)
+async def authenticate_user(db: AsyncSession, email: str, password: str):
+    user = await get_user(db, email)
     if not user:
-        return False
-
-    if verify_password(password) is False:
-        False
-    return user
+        return False, None
+    if not verify_password(password, user.password):
+        return False, None
+    return True, user
 
 
 def create_access_token(user: User):
     to_encode = {"sub": user.email, "ver": user.token_version}
     expire = datetime.now(timezone.utc) + timedelta(minutes=JWT.TOKEN_EXPIRE_MINS)
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, JWT.SECRET_KEY, algorithm=JWT.ALGORITHM)
-    return encoded_jwt
+    encoded_jwt = jwt.encode(
+        to_encode, 
+        JWT.SECRET_KEY.get_secret_value(), 
+        algorithm=JWT.ALGORITHM
+    )
+    return {
+        'token': encoded_jwt,
+        'expiry': expire
+    }
 
 
 async def get_current_user(db: AsyncSession, token: Annotated[str, Depends(OAuth2_SCHEME)]):

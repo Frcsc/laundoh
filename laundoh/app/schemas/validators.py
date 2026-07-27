@@ -15,12 +15,16 @@ def field_validator(required_fields, attrs):
     Raises:
         HTTPException: If fields are missing or contain `None` values.
     """
-    if not all(field in attrs for field in required_fields):
+    missing = [field for field in required_fields if field not in attrs]
+    if missing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
-                "message": "Missing fields",
-                "expected_fields": required_fields,
+                "message": "Missing required fields",
+                "details": [
+                    {"field": field, "message": f"{field} is required"}
+                    for field in missing
+                ],
             },
         )
 
@@ -30,8 +34,8 @@ def field_validator(required_fields, attrs):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
-                    "message": "None values",
-                    "expected_fields": "None values are not allowed for fields",
+                    "message": "Invalid field value",
+                    "details": [{"field": field, "message": f"{field} must not be empty"}],
                 },
             )
         attrs[field] = value.strip()
