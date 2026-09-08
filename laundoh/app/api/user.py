@@ -1,3 +1,5 @@
+import logging
+
 from app.schemas.user import UserSchema
 from app.models.user import User, UserProfile
 from fastapi import APIRouter, Body, status, HTTPException
@@ -8,9 +10,11 @@ from fastapi import Depends
 from app.core.config import get_db as get_async_db
 from app.core.security import (
     get_user, 
+    get_current_user,
     get_hashed_password, 
     authenticate_user,
-    create_access_token
+    create_access_token,
+    revoke_all_tokens
     )
 
 router = APIRouter()
@@ -73,3 +77,35 @@ async def get_access_token(
     token = create_access_token(user)
 
     return token
+
+@router.post(
+    '/logout',
+    status_code=status.HTTP_200_OK,
+    tags=['user']
+)
+async def logout_user(
+    db: Annotated[AsyncSession, Depends(get_async_db)],
+    user: Annotated[User, Depends(get_current_user)]
+):
+    await revoke_all_tokens(db, user)
+    return {"message": "User logged out successfully"}
+
+@router.get(
+    '/profile',
+    status_code=status.HTTP_200_OK,
+    tags=['user']
+)
+async def get_user_profile(
+    user: Annotated[User, Depends(get_current_user)]
+):
+    return {
+        "data": {
+            "id": user.id,
+            "email": user.email,
+            "profile": {
+                "address": user.profile.address,
+                "date_of_birth": user.profile.date_of_birth,
+                "profile_picture_url": user.profile.profile_picture_url
+            }
+        }
+    }

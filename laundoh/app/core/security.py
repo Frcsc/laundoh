@@ -4,15 +4,17 @@ from datetime import (
     timedelta, 
     timezone
 )
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Header, status
 import jwt
 from app.models.user import User
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from pwdlib import PasswordHash
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from typing import Annotated
 from jwt.exceptions import InvalidTokenError
+from app.core.config import get_db
 JWT = settings.AUTH_JWT
 PASSWORD_HASHER = PasswordHash.recommended()
 OAuth2_SCHEME = OAuth2PasswordBearer(tokenUrl="token")
@@ -25,7 +27,9 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 
 async def get_user(db: AsyncSession, email: str):
-    result = await db.execute(select(User).filter_by(email=email))
+    result = await db.execute(
+        select(User).filter_by(email=email).options(selectinload(User.profile))
+    )
     return result.scalars().first()
 
 
@@ -53,14 +57,17 @@ def create_access_token(user: User):
     }
 
 
-async def get_current_user(db: AsyncSession, token: Annotated[str, Depends(OAuth2_SCHEME)]):
+async def get_current_user(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    token: Annotated[str, Depends(OAuth2_SCHEME)]
+    ):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, JWT.SECRET_KEY, algorithms=[JWT.ALGORITHM])
+        payload = jwt.decode(token, JWT.SECRET_KEY.get_secret_value(), algorithms=[JWT.ALGORITHM])
         email = payload.get("sub")
         token_version = payload.get("ver")
         if email is None or token_version is None:
@@ -73,12 +80,13 @@ async def get_current_user(db: AsyncSession, token: Annotated[str, Depends(OAuth
     return user
 
 
-async def revoke_all_tokens(db: AsyncSession, user: User):
+async def revoke_all_tokens(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: User
+):
     """Invalidate every access token previously issued to this user (logout-everywhere / password change)."""
     user.token_version += 1
     db.add(user)
     await db.commit()
     await db.refresh(user)
     return user
-
-

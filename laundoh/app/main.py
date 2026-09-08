@@ -47,3 +47,11 @@ async def test(request: Request):
     print(f"Headers: {dict(request.headers)}")
     print(f"Request body: {await request.body()}")
     return {"message": f"Hello, {request.query_params.get('name', 'World')}!"}
+
+@app.post("/api/cms/contact-us/", tags=["test"])
+async def contact_us(request: Request):
+    print(f"Data: {await request.json()}")
+    return {
+        "message": "Contact us endpoint is working!",
+        "data": []
+    }
