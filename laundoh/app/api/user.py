@@ -28,11 +28,15 @@ async def register_user(
     db: Annotated[AsyncSession, Depends(get_async_db)],
     payload: Annotated[UserSchema, Body(...)],
 ):
+    # TODO: Add an email verification flow, then return the same generic response
+    # for new and existing emails so registration can't be used to check whether
+    # an account exists. See OWASP Authentication Cheat Sheet, "Account creation":
+    # https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#account-creation
     existing_user = await get_user(db, payload.email)
     if existing_user:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="A user exists with this email",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
         )
 
     password = get_hashed_password(payload.password)
@@ -46,7 +50,7 @@ async def register_user(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A user exists with this email",
+            detail="An account with this email already exists",
         )
 
     await db.refresh(user)
@@ -66,7 +70,9 @@ async def get_access_token(
 
     if not _:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user or email"
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     token = create_access_token(user)
