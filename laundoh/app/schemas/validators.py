@@ -35,7 +35,9 @@ def field_validator(required_fields, attrs):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                     "message": "Invalid field value",
-                    "details": [{"field": field, "message": f"{field} must not be empty"}],
+                    "details": [
+                        {"field": field, "message": f"{field} must not be empty"}
+                    ],
                 },
             )
         attrs[field] = value.strip()
