@@ -2,11 +2,8 @@ from typing import Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .utils_settings import (
-    AuthSettings, 
-    DataBaseSettings, 
-    SqlAlchemySettings
-    )
+from .utils_settings import AuthSettings, DataBaseSettings, SqlAlchemySettings
+
 
 class GlobalSettings(BaseSettings):
     model_config = SettingsConfigDict(

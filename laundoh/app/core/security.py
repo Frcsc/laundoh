@@ -1,26 +1,27 @@
-from app.core.settings import settings
-from datetime import (
-    datetime, 
-    timedelta, 
-    timezone
-)
-from fastapi import Depends, HTTPException, Header, status
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
+
 import jwt
-from app.models.user import User
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.ext.asyncio import AsyncSession
+from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from typing import Annotated
-from jwt.exceptions import InvalidTokenError
+
 from app.core.config import get_db
+from app.core.settings import settings
+from app.models.user import User
+
 JWT = settings.AUTH_JWT
 PASSWORD_HASHER = PasswordHash.recommended()
 OAuth2_SCHEME = OAuth2PasswordBearer(tokenUrl="token")
 
+
 def get_hashed_password(password: str):
     return PASSWORD_HASHER.hash(password)
+
 
 def verify_password(password: str, hashed_password: str) -> bool:
     return PASSWORD_HASHER.verify(password, hashed_password)
@@ -47,27 +48,24 @@ def create_access_token(user: User):
     expire = datetime.now(timezone.utc) + timedelta(minutes=JWT.TOKEN_EXPIRE_MINS)
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(
-        to_encode, 
-        JWT.SECRET_KEY.get_secret_value(), 
-        algorithm=JWT.ALGORITHM
+        to_encode, JWT.SECRET_KEY.get_secret_value(), algorithm=JWT.ALGORITHM
     )
-    return {
-        'token': encoded_jwt,
-        'expiry': expire
-    }
+    return {"token": encoded_jwt, "expiry": expire}
 
 
 async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
-    token: Annotated[str, Depends(OAuth2_SCHEME)]
-    ):
+    token: Annotated[str, Depends(OAuth2_SCHEME)],
+):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, JWT.SECRET_KEY.get_secret_value(), algorithms=[JWT.ALGORITHM])
+        payload = jwt.decode(
+            token, JWT.SECRET_KEY.get_secret_value(), algorithms=[JWT.ALGORITHM]
+        )
         email = payload.get("sub")
         token_version = payload.get("ver")
         if email is None or token_version is None:
@@ -80,10 +78,7 @@ async def get_current_user(
     return user
 
 
-async def revoke_all_tokens(
-    db: Annotated[AsyncSession, Depends(get_db)],
-    user: User
-):
+async def revoke_all_tokens(db: Annotated[AsyncSession, Depends(get_db)], user: User):
     """Invalidate every access token previously issued to this user (logout-everywhere / password change)."""
     user.token_version += 1
     db.add(user)

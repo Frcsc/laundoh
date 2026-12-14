@@ -15,7 +15,9 @@ def test_factory_settings_dev_returns_dev_settings():
 @pytest.mark.parametrize("settings_cls", [DevSettings, ProdSettings])
 def test_missing_secret_key_refuses_to_start(monkeypatch, settings_cls):
     monkeypatch.delenv("AUTH_JWT__SECRET_KEY", raising=False)
-    monkeypatch.setenv("SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL", "sqlite+aiosqlite:///./t.db")
+    monkeypatch.setenv(
+        "SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL", "sqlite+aiosqlite:///./t.db"
+    )
 
     with pytest.raises(ValidationError, match="AUTH_JWT"):
         settings_cls(_env_file=None)
@@ -33,7 +35,9 @@ def test_short_secret_key_is_rejected(monkeypatch):
 def test_secret_key_read_from_env_file(monkeypatch, tmp_path):
     monkeypatch.delenv("AUTH_JWT__SECRET_KEY", raising=False)
     env_file = tmp_path / ".env"
-    env_file.write_text(f"AUTH_JWT__SECRET_KEY={STRONG_KEY}\nANTHROPIC_API_KEY=unrelated\n")
+    env_file.write_text(
+        f"AUTH_JWT__SECRET_KEY={STRONG_KEY}\nANTHROPIC_API_KEY=unrelated\n"
+    )
 
     settings = DevSettings(_env_file=env_file)
 

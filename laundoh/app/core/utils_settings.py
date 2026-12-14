@@ -1,17 +1,14 @@
-from pydantic import (
-    BaseModel, 
-    PostgresDsn, 
-    AnyUrl,
-    Field,
-    SecretStr,
-    UrlConstraints
-)
 from typing import Annotated
+
+from pydantic import AnyUrl, BaseModel, Field, PostgresDsn, SecretStr, UrlConstraints
+
 
 class SqlAlchemySettings(BaseModel):
     SQLALCHEMY_DATABASE_URL: (
-        PostgresDsn | Annotated[AnyUrl, UrlConstraints(allowed_schemes=["sqlite+aiosqlite"])]
+        PostgresDsn
+        | Annotated[AnyUrl, UrlConstraints(allowed_schemes=["sqlite+aiosqlite"])]
     )
+
 
 class AuthSettings(BaseModel):
     SECRET_KEY: SecretStr = Field(min_length=32)
@@ -22,6 +19,7 @@ class AuthSettings(BaseModel):
 
 class DataBaseSettings(BaseModel):
     """Database settings."""
+
     # HOST: str
     # PORT: int
     # USERNAME: str

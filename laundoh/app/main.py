@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.api.user import router as user_router
 
 
@@ -35,12 +36,11 @@ app.add_middleware(
 
 app.include_router(user_router, prefix="/user")
 
+
 @app.get("/ai/health", tags=["health"])
 async def root():
-    return {
-        "status": "ok", 
-        "version": app.version
-    }
+    return {"status": "ok", "version": app.version}
+
 
 @app.post("/test", tags=["test"])
 async def test(request: Request):
@@ -48,10 +48,8 @@ async def test(request: Request):
     print(f"Request body: {await request.body()}")
     return {"message": f"Hello, {request.query_params.get('name', 'World')}!"}
 
+
 @app.post("/api/cms/contact-us/", tags=["test"])
 async def contact_us(request: Request):
     print(f"Data: {await request.json()}")
-    return {
-        "message": "Contact us endpoint is working!",
-        "data": []
-    }
+    return {"message": "Contact us endpoint is working!", "data": []}

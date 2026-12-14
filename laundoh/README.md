@@ -3,8 +3,25 @@
 ## Requirements
 
 - Docker + Docker Compose
+- [uv](https://docs.astral.sh/uv/) — only for running pre-commit hooks on your host
 
 All development is done through Docker — Postgres and the app both run as containers, so no local Python environment is required.
+
+## Environment variables
+
+Secrets (JWT key, LLM API keys) live in `.env`, which is gitignored and kept out of the Docker image. Create it from the template:
+
+```bash
+cp .env.example .env
+```
+
+Then set `AUTH_JWT__SECRET_KEY` (at least 32 characters):
+
+```bash
+openssl rand -hex 32
+```
+
+The app refuses to start if `AUTH_JWT__SECRET_KEY` is missing or too short. Values under `environment:` in `compose.yml` override `.env`. When adding a new variable, add it to `.env.example` too.
 
 ## Build & run
 
@@ -29,6 +46,32 @@ To stop:
 ```bash
 docker compose down
 ```
+
+## Tests
+
+```bash
+docker compose exec app python -m pytest
+```
+
+## Pre-commit
+
+[pre-commit](https://pre-commit.com/) runs isort, black and basic file checks (trailing whitespace, YAML/TOML syntax, private keys) on every commit. Install the git hook once:
+
+```bash
+uv run pre-commit install
+```
+
+If a hook reformats files, the commit stops — review the changes, `git add` them, and commit again.
+
+Run all hooks manually against the whole repo:
+
+```bash
+uv run pre-commit run --all-files
+```
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs pre-commit and the tests on every push to `main` and `develop`, and on pull requests into either branch.
 
 ## Database migrations
 

@@ -1,8 +1,9 @@
 from typing import List
 
-from pydantic import BaseModel, model_validator, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 from app.schemas.validators import field_validator
+
 
 class UserSchema(BaseModel):
     email: EmailStr

@@ -25,4 +25,6 @@ jobs:
 
       - run: uv sync --locked
 
+      - run: uv run pre-commit run --all-files --show-diff-on-failure
+
       - run: uv run python -m pytest -q

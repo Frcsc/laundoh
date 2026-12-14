@@ -24,5 +24,9 @@ dev = [
     "black>=26.5.1",
     "coverage>=7.14.2",
     "isort>=8.0.1",
+    "pre-commit>=4.7.0",
     "pytest>=9.1.1",
 ]
+
+[tool.isort]
+profile = "black"
