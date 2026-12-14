@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,6 +16,7 @@ class GlobalSettings(BaseSettings):
 
     ENV_STATE: Optional[str] = "dev"
     REDIS_URL: str = "redis://redis:6379/0"
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "DEBUG"
 
 
 class ProdSettings(GlobalSettings):

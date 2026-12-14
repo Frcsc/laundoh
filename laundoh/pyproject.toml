@@ -26,7 +26,14 @@ dev = [
     "isort>=8.0.1",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
+    "ruff>=0.17.7",
 ]
 
 [tool.isort]
 profile = "black"
+
+[tool.ruff]
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["F401"]

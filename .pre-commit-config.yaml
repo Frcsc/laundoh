@@ -24,3 +24,9 @@ repos:
         language: system
         types: [python]
         files: ^laundoh/
+      - id: ruff
+        name: ruff (unused imports)
+        entry: uv run --project laundoh ruff check --force-exclude
+        language: system
+        types: [python]
+        files: ^laundoh/
