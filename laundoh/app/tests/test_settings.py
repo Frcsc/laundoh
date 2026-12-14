@@ -1,7 +1,12 @@
 import pytest
 from pydantic import ValidationError
 
-from app.core.settings import DevSettings, FactorySettings, ProdSettings
+from app.core.settings import (
+    DevSettings,
+    FactorySettings,
+    GlobalSettings,
+    ProdSettings,
+)
 
 STRONG_KEY = "a" * 32
 
@@ -53,3 +58,22 @@ def test_environment_variable_overrides_env_file(monkeypatch, tmp_path):
     settings = DevSettings(_env_file=env_file)
 
     assert settings.AUTH_JWT.SECRET_KEY.get_secret_value() == from_env
+
+
+def test_log_level_defaults_to_debug(monkeypatch):
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+
+    assert GlobalSettings(_env_file=None).LOG_LEVEL == "DEBUG"
+
+
+def test_log_level_set_from_env(monkeypatch):
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+
+    assert GlobalSettings(_env_file=None).LOG_LEVEL == "WARNING"
+
+
+def test_invalid_log_level_is_rejected(monkeypatch):
+    monkeypatch.setenv("LOG_LEVEL", "VERBOSE")
+
+    with pytest.raises(ValidationError, match="LOG_LEVEL"):
+        GlobalSettings(_env_file=None)

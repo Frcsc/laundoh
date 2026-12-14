@@ -55,7 +55,7 @@ docker compose exec app python -m pytest
 
 ## Pre-commit
 
-[pre-commit](https://pre-commit.com/) runs isort, black and basic file checks (trailing whitespace, YAML/TOML syntax, private keys) on every commit. Install the git hook once:
+[pre-commit](https://pre-commit.com/) runs isort, black, ruff (fails on unused imports) and basic file checks (trailing whitespace, YAML/TOML syntax, private keys) on every commit. Install the git hook once:
 
 ```bash
 uv run pre-commit install
