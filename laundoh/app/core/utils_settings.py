@@ -1,8 +1,9 @@
 from pydantic import (
     BaseModel, 
     PostgresDsn, 
-    AnyUrl, 
-    SecretStr, 
+    AnyUrl,
+    Field,
+    SecretStr,
     UrlConstraints
 )
 from typing import Annotated
@@ -13,7 +14,7 @@ class SqlAlchemySettings(BaseModel):
     )
 
 class AuthSettings(BaseModel):
-    SECRET_KEY: SecretStr 
+    SECRET_KEY: SecretStr = Field(min_length=32)
     TOKEN_TYPE: str = "bearer"
     TOKEN_EXPIRE_MINS: int = 60
     ALGORITHM: str = "HS256"
