@@ -31,6 +31,7 @@ docker compose up -d --build
 
 This starts:
 - `postgres` — Postgres 15, exposed on `localhost:5432` (user/password/db: `laundoh`)
+- `redis` — Redis 7, used for rate limiting (internal to the compose network)
 - `app` — the FastAPI app, exposed on `localhost:8000`, running with `--reload`
 
 On startup, the `app` container automatically runs `alembic upgrade head` before starting the server (see `entrypoint.sh`), so the database schema is always brought up to date.
