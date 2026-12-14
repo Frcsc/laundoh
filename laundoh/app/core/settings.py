@@ -17,6 +17,7 @@ class GlobalSettings(BaseSettings):
     ENV_STATE: Optional[str] = "dev"
     REDIS_URL: str = "redis://redis:6379/0"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "DEBUG"
+    CORS_ORIGINS: list[str] = []
 
 
 class ProdSettings(GlobalSettings):
