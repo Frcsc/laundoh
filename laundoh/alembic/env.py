@@ -76,7 +76,7 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     # Figure out the dialect being used
-    dialect = connection.dialect.name  # "postgresql" | "sqlite"
+    dialect = connection.dialect.name
 
     context.configure(
         connection=connection,
@@ -91,10 +91,6 @@ def do_run_migrations(connection: Connection) -> None:
             context.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
             # Set the search path to the desired schema
             context.execute(text(f"SET search_path TO {SCHEMA}"))
-
-        if dialect == "sqlite":
-            # SQLite does not support schemas; no action needed
-            pass
 
         context.run_migrations()
 

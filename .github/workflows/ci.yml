@@ -11,6 +11,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
     services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: laundoh
+          POSTGRES_PASSWORD: laundoh
+          POSTGRES_DB: laundoh
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U laundoh"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       redis:
         image: redis:7
         ports:
@@ -21,6 +34,7 @@ jobs:
     env:
       AUTH_JWT__SECRET_KEY: ci-test-secret-key-not-used-anywhere-else
       REDIS_URL: redis://localhost:6379/0
+      SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL: postgresql://laundoh:laundoh@localhost:5432/laundoh
     steps:
       - uses: actions/checkout@v4
 
@@ -32,5 +46,7 @@ jobs:
       - run: uv sync --locked
 
       - run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      - run: uv run alembic upgrade head
 
       - run: uv run python -m pytest -q
