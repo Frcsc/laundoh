@@ -1,8 +1,16 @@
 from pydantic import BaseModel, Field, PostgresDsn, SecretStr
+from sqlalchemy.engine import make_url
 
 
 class SqlAlchemySettings(BaseModel):
     SQLALCHEMY_DATABASE_URL: PostgresDsn
+
+    @property
+    def async_url(self) -> str:
+        url = make_url(self.SQLALCHEMY_DATABASE_URL.unicode_string())
+        return url.set(drivername="postgresql+asyncpg").render_as_string(
+            hide_password=False
+        )
 
 
 class AuthSettings(BaseModel):

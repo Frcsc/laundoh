@@ -3,13 +3,11 @@ LABEL author="Sedia"
 
 WORKDIR /laundoh
 
-# COPY pyproject.toml /app/
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
 
-# COPY uv.lock /app/
-
-ADD . /laundoh
-
-RUN uv sync
+COPY . .
+RUN uv sync --locked
 
 ENV PATH="/laundoh/.venv/bin:$PATH"
 

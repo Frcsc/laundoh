@@ -33,12 +33,9 @@ target_metadata = base.Base.metadata
 
 # Update database URL
 # config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
-async_url = settings.SQLALCHEMY_DATABASE_URL.SQLALCHEMY_DATABASE_URL.unicode_string()
-
-if settings.SQLALCHEMY_DATABASE_URL.SQLALCHEMY_DATABASE_URL.scheme == "postgresql":
-    async_url = async_url.replace("postgresql", "postgresql+asyncpg")
-
-config.set_main_option("sqlalchemy.url", async_url)
+config.set_main_option(
+    "sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URL.async_url.replace("%", "%%")
+)
 
 
 def process_revision_directives(context, revision, directives):
