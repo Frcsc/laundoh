@@ -3,7 +3,7 @@ from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlalchemy import select
@@ -16,7 +16,7 @@ from app.models.user import User
 
 JWT = settings.AUTH_JWT
 PASSWORD_HASHER = PasswordHash.recommended()
-OAuth2_SCHEME = OAuth2PasswordBearer(tokenUrl="token")
+BEARER_SCHEME = HTTPBearer()
 
 
 def get_hashed_password(password: str):
@@ -55,8 +55,9 @@ def create_access_token(user: User):
 
 async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
-    token: Annotated[str, Depends(OAuth2_SCHEME)],
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(BEARER_SCHEME)],
 ):
+    token = credentials.credentials
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
