@@ -15,6 +15,9 @@ def field_validator(required_fields, attrs):
     Raises:
         HTTPException: If fields are missing or contain `None` values.
     """
+    if not isinstance(attrs, dict):
+        return attrs
+
     missing = [field for field in required_fields if field not in attrs]
     if missing:
         raise HTTPException(

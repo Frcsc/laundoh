@@ -24,7 +24,9 @@ async def lifespan(app: FastAPI):
     """
     Runs once per process: initialise DB, etc.
     """
-    app.state.redis = Redis.from_url(settings.REDIS_URL)
+    app.state.redis = Redis.from_url(
+        settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+    )
 
     yield  # Application runs here
 

@@ -1,10 +1,14 @@
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, model_validator
 
 from app.schemas.validators import field_validator
 
+LowercaseEmail = Annotated[EmailStr, AfterValidator(str.lower)]
+
 
 class UserSchema(BaseModel):
-    email: EmailStr
+    email: LowercaseEmail
     password: str = Field(..., min_length=8, max_length=128)
 
     @model_validator(mode="before")
@@ -14,7 +18,7 @@ class UserSchema(BaseModel):
 
 
 class LoginSchema(BaseModel):
-    email: EmailStr
+    email: LowercaseEmail
     password: str = Field(..., max_length=128)
 
     @model_validator(mode="before")

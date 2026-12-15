@@ -75,3 +75,17 @@ def test_cors_rejects_unknown_origin():
     )
 
     assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.parametrize("schema", [UserSchema, LoginSchema])
+def test_email_is_lowercased(schema):
+    assert schema(email="Alice@Example.COM", password="longenough").email == (
+        "alice@example.com"
+    )
+
+
+@pytest.mark.parametrize("body", [5, "abc", [1, 2], None])
+def test_non_object_body_is_rejected_with_422(body):
+    response = TestClient(app).post("/user/token", json=body)
+
+    assert response.status_code == 422
