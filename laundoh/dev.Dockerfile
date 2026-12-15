@@ -1,15 +1,13 @@
-FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 LABEL author="Sedia"
 
 WORKDIR /laundoh
 
-# COPY pyproject.toml /app/
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
 
-# COPY uv.lock /app/
-
-ADD . /laundoh
-
-RUN uv sync
+COPY . .
+RUN uv sync --locked
 
 ENV PATH="/laundoh/.venv/bin:$PATH"
 
@@ -27,4 +25,3 @@ ENTRYPOINT ["entrypoint.sh"]
 
 # # Run the app
 CMD ["fastapi", "run", "--host", "0.0.0.0", "--port", "8000", "app/main.py"]
-

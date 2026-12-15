@@ -2,13 +2,12 @@ import asyncio
 from logging.config import fileConfig
 
 from sqlalchemy import pool, text
-from app.models import base
-from app.core.settings import settings
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
-
+from app.core.settings import settings
+from app.models import base
 
 SCHEMA = settings.DATABASE_SETTINGS.SCHEMA_NAME
 
@@ -34,14 +33,9 @@ target_metadata = base.Base.metadata
 
 # Update database URL
 # config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
-async_url = settings.SQLALCHEMY_DATABASE_URL.SQLALCHEMY_DATABASE_URL.unicode_string()
-
-if settings.SQLALCHEMY_DATABASE_URL.SQLALCHEMY_DATABASE_URL.scheme == "postgresql":
-    async_url = async_url.replace(
-        "postgresql", "postgresql+asyncpg"
-    ) 
-
-config.set_main_option("sqlalchemy.url", async_url)
+config.set_main_option(
+    "sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URL.async_url.replace("%", "%%")
+)
 
 
 def process_revision_directives(context, revision, directives):
@@ -79,7 +73,7 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     # Figure out the dialect being used
-    dialect = connection.dialect.name  # "postgresql" | "sqlite"
+    dialect = connection.dialect.name
 
     context.configure(
         connection=connection,
@@ -91,15 +85,12 @@ def do_run_migrations(connection: Connection) -> None:
 
         if dialect == "postgresql" and SCHEMA:
             # Create the schema if it does not exist
-            context.execute(text(f'CREATE SCHEMA IF NOT EXISTS {SCHEMA}'))
+            context.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
             # Set the search path to the desired schema
-            context.execute(text(f'SET search_path TO {SCHEMA}'))
-
-        if dialect == "sqlite":
-            # SQLite does not support schemas; no action needed
-            pass
+            context.execute(text(f"SET search_path TO {SCHEMA}"))
 
         context.run_migrations()
+
 
 async def run_async_migrations() -> None:
     """In this scenario we need to create an Engine and associate a connection with the context."""

@@ -15,6 +15,9 @@ def field_validator(required_fields, attrs):
     Raises:
         HTTPException: If fields are missing or contain `None` values.
     """
+    if not isinstance(attrs, dict):
+        return attrs
+
     missing = [field for field in required_fields if field not in attrs]
     if missing:
         raise HTTPException(
@@ -30,14 +33,15 @@ def field_validator(required_fields, attrs):
 
     for field in required_fields:
         value = attrs.get(field)
-        if value is None or not value.strip():
+        if value is None or (isinstance(value, str) and not value.strip()):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                     "message": "Invalid field value",
-                    "details": [{"field": field, "message": f"{field} must not be empty"}],
+                    "details": [
+                        {"field": field, "message": f"{field} must not be empty"}
+                    ],
                 },
             )
-        attrs[field] = value.strip()
 
     return attrs

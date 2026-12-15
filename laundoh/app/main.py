@@ -1,18 +1,36 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
+
 from app.api.user import router as user_router
+from app.core.settings import settings
+
+app_logger = logging.getLogger("app")
+if not app_logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
+    app_logger.addHandler(handler)
+app_logger.setLevel(settings.LOG_LEVEL)
+app_logger.propagate = False
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     """
     Runs once per process: initialise DB, etc.
     """
+    app.state.redis = Redis.from_url(
+        settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+    )
 
     yield  # Application runs here
+
+    await app.state.redis.aclose()
 
     # 3) Graceful shutdown tasks (nothing yet)
     logging.info("Shutting down LaundohBot")
@@ -27,31 +45,15 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tighten later
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(user_router, prefix="/user")
 
+
 @app.get("/ai/health", tags=["health"])
 async def root():
-    return {
-        "status": "ok", 
-        "version": app.version
-    }
-
-@app.post("/test", tags=["test"])
-async def test(request: Request):
-    print(f"Headers: {dict(request.headers)}")
-    print(f"Request body: {await request.body()}")
-    return {"message": f"Hello, {request.query_params.get('name', 'World')}!"}
-
-@app.post("/api/cms/contact-us/", tags=["test"])
-async def contact_us(request: Request):
-    print(f"Data: {await request.json()}")
-    return {
-        "message": "Contact us endpoint is working!",
-        "data": []
-    }
+    return {"status": "ok", "version": app.version}
