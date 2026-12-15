@@ -18,10 +18,6 @@ def get_engine():
             "postgresql", "postgresql+asyncpg"
         )  # TODO remove when secrets are updated
 
-    # for sqlite change the create_async_engine to create_async_engine('sqlite+aiosqlite:///./test.db')
-    if "sqlite" in async_url:
-        return create_async_engine(async_url, echo=False, echo_pool=False)
-
     # IMPORTANT: tell asyncpg to start every connection with our tenant schema
     connect_args = {
         "server_settings": {

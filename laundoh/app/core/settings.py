@@ -27,9 +27,7 @@ class ProdSettings(GlobalSettings):
 
 
 class DevSettings(ProdSettings):
-    SQLALCHEMY_DATABASE_URL: SqlAlchemySettings = SqlAlchemySettings(
-        SQLALCHEMY_DATABASE_URL="sqlite+aiosqlite:///./laundoh.db"
-    )
+    pass
 
 
 class FactorySettings:

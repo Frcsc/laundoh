@@ -21,7 +21,8 @@ def test_factory_settings_dev_returns_dev_settings():
 def test_missing_secret_key_refuses_to_start(monkeypatch, settings_cls):
     monkeypatch.delenv("AUTH_JWT__SECRET_KEY", raising=False)
     monkeypatch.setenv(
-        "SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL", "sqlite+aiosqlite:///./t.db"
+        "SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL",
+        "postgresql://laundoh:laundoh@localhost:5432/laundoh",
     )
 
     with pytest.raises(ValidationError, match="AUTH_JWT"):
