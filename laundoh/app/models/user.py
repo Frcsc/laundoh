@@ -1,9 +1,6 @@
-from sqlalchemy import (
-    ForeignKey,
-    Index,
-    Integer,
-    String,
-)
+from datetime import date
+
+from sqlalchemy import Date, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_models import BaseModel
@@ -12,7 +9,7 @@ from app.models.base_models import BaseModel
 class User(BaseModel):
     __tablename__ = "user"
 
-    name: Mapped[str] = mapped_column(String, nullable=True)
+    name: Mapped[str | None] = mapped_column(String)
     email: Mapped[str] = mapped_column(String, unique=True)
     password: Mapped[str] = mapped_column(String, nullable=False)
     token_version: Mapped[int] = mapped_column(
@@ -20,14 +17,12 @@ class User(BaseModel):
     )
     profile: Mapped["UserProfile"] = relationship(back_populates="user")
 
-    __table_args__ = (Index("idx_user_email_phone", "email"),)
-
 
 class UserProfile(BaseModel):
     __tablename__ = "user_profile"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True)
     user: Mapped["User"] = relationship(back_populates="profile")
-    address: Mapped[str] = mapped_column(String, nullable=True)
-    date_of_birth: Mapped[str] = mapped_column(String, nullable=True)
-    profile_picture_url: Mapped[str] = mapped_column(String, nullable=True)
+    address: Mapped[str | None] = mapped_column(String)
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    profile_picture_url: Mapped[str | None] = mapped_column(String)
