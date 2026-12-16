@@ -1,6 +1,14 @@
+from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
 
 from app.schemas.validators import field_validator
 
@@ -25,3 +33,33 @@ class LoginSchema(BaseModel):
     def validate_fields(cls, values):
         required_fields = ["email", "password"]
         return field_validator(required_fields, values)
+
+
+class RegisterResponse(BaseModel):
+    id: int
+    email: EmailStr
+
+
+class TokenResponse(BaseModel):
+    token: str
+    expiry: datetime
+
+
+class ProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    address: str | None
+    date_of_birth: date | None
+    profile_picture_url: str | None
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: EmailStr
+    profile: ProfileOut
+
+
+class ProfileResponse(BaseModel):
+    data: UserOut

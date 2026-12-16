@@ -29,8 +29,8 @@ def upgrade() -> None:
         sa.Column("email", sa.String(), nullable=True),
         sa.Column("custom_fields", sa.JSON(), nullable=True),
         sa.Column("phone_number", sa.String(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("email"),
+        sa.PrimaryKeyConstraint("id", name="user_pkey"),
+        sa.UniqueConstraint("email", name="user_email_key"),
     )
     op.create_index(
         "idx_user_email_phone", "user", ["email", "phone_number"], unique=False

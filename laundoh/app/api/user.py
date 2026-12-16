@@ -15,7 +15,13 @@ from app.core.security import (
     revoke_all_tokens,
 )
 from app.models.user import User, UserProfile
-from app.schemas.user import LoginSchema, UserSchema
+from app.schemas.user import (
+    LoginSchema,
+    ProfileResponse,
+    RegisterResponse,
+    TokenResponse,
+    UserSchema,
+)
 
 router = APIRouter()
 
@@ -23,6 +29,7 @@ router = APIRouter()
 @router.post(
     "/register",
     status_code=status.HTTP_201_CREATED,
+    response_model=RegisterResponse,
     tags=["user"],
 )
 async def register_user(
@@ -65,7 +72,12 @@ async def register_user(
     }
 
 
-@router.post("/token", status_code=status.HTTP_200_OK, tags=["user"])
+@router.post(
+    "/token",
+    status_code=status.HTTP_200_OK,
+    response_model=TokenResponse,
+    tags=["user"],
+)
 async def get_access_token(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_async_db)],
@@ -97,16 +109,11 @@ async def logout_user(
     return {"message": "User logged out successfully"}
 
 
-@router.get("/profile", status_code=status.HTTP_200_OK, tags=["user"])
+@router.get(
+    "/profile",
+    status_code=status.HTTP_200_OK,
+    response_model=ProfileResponse,
+    tags=["user"],
+)
 async def get_user_profile(user: Annotated[User, Depends(get_current_user)]):
-    return {
-        "data": {
-            "id": user.id,
-            "email": user.email,
-            "profile": {
-                "address": user.profile.address,
-                "date_of_birth": user.profile.date_of_birth,
-                "profile_picture_url": user.profile.profile_picture_url,
-            },
-        }
-    }
+    return {"data": user}
