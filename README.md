@@ -54,6 +54,34 @@ To stop:
 docker compose down
 ```
 
+## Super-admin and tenants
+
+A fresh database has no tenants, so `/user/register` returns `503 Please contact admin` until a default tenant exists. To set one up:
+
+1. Create a super-admin from the command line. It asks for the password twice and doesn't show it:
+
+   ```bash
+   docker compose exec app python -m app.cli create-superadmin --email you@example.com
+   ```
+
+2. Log in as the super-admin with `POST /user/token`.
+3. Create the default tenant with `POST /admin/tenants`:
+
+   ```json
+   {"name": "Acme", "slug": "acme", "type": "default"}
+   ```
+
+New users who register join the default tenant as `member`.
+
+Rules, enforced by the database as well as the API:
+
+- Tenant names and slugs are unique. Names are stored in lowercase, so `Acme` and `acme` count as the same name.
+- Only one tenant can have `type` `default`. Others are `standard`.
+- Each tenant records who created it (`created_by_id`) and when (`created_at`).
+- Super-admins don't belong to a tenant. Every other user must.
+
+`GET /admin/tenants` lists tenants. Both `/admin` endpoints are for super-admins only (`403` for anyone else).
+
 ## Tests
 
 ```bash

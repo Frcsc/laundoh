@@ -29,8 +29,8 @@ def upgrade() -> None:
         sa.Column("address", sa.String(), nullable=True),
         sa.Column("date_of_birth", sa.String(), nullable=True),
         sa.Column("profile_picture_url", sa.String(), nullable=True),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("user_id"),
+        sa.PrimaryKeyConstraint("id", name="user_profile_pkey"),
+        sa.UniqueConstraint("user_id", name="user_profile_user_id_key"),
     )
     op.create_index(
         "idx_user_profile_user_id", "user_profile", ["user_id"], unique=False

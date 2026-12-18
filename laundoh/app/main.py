@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
+from app.api.admin import router as admin_router
 from app.api.user import router as user_router
 from app.core.settings import settings
 
@@ -52,6 +53,7 @@ app.add_middleware(
 )
 
 app.include_router(user_router, prefix="/user")
+app.include_router(admin_router, prefix="/admin")
 
 
 @app.get("/ai/health", tags=["health"])
