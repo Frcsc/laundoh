@@ -1,1 +1,1 @@
-from app.models.user import User, UserProfile  # noqa: F401
+from app.models.user import Tenant, User, UserProfile  # noqa: F401
