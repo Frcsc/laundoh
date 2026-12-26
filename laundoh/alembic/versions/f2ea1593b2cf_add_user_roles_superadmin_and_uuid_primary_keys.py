@@ -1,4 +1,4 @@
-"""Add tenants, super-admins, user roles and UUID primary keys
+"""Add user roles, a single super-admin and UUID primary keys
 
 Revision ID: f2ea1593b2cf
 Revises: d55691343c21
@@ -75,46 +75,6 @@ def upgrade() -> None:
     op.alter_column("user", "id", server_default=None)
     op.alter_column("user_profile", "id", server_default=None)
 
-    op.create_table(
-        "tenant",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(), nullable=False),
-        sa.Column("slug", sa.String(), nullable=False),
-        sa.Column("type", sa.String(), server_default="standard", nullable=False),
-        sa.Column("created_by_id", sa.Uuid(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_tenant")),
-        sa.UniqueConstraint("name", name=op.f("uq_tenant_name")),
-        sa.UniqueConstraint("slug", name=op.f("uq_tenant_slug")),
-        sa.ForeignKeyConstraint(
-            ["created_by_id"],
-            ["user.id"],
-            name=op.f("fk_tenant_created_by_id_user"),
-        ),
-        sa.CheckConstraint(
-            "type IN ('default', 'standard')", name=op.f("ck_tenant_type")
-        ),
-        sa.CheckConstraint("name = lower(name)", name=op.f("ck_tenant_name_lowercase")),
-    )
-    op.create_index(
-        "uq_tenant_single_default",
-        "tenant",
-        ["type"],
-        unique=True,
-        postgresql_where=sa.text("type = 'default'"),
-    )
-
     op.add_column(
         "user",
         sa.Column("role", sa.String(), server_default="member", nullable=False),
@@ -125,31 +85,23 @@ def upgrade() -> None:
             "is_superadmin", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
     )
-    op.add_column("user", sa.Column("tenant_id", sa.Uuid()))
-    op.create_foreign_key(
-        op.f("fk_user_tenant_id_tenant"), "user", "tenant", ["tenant_id"], ["id"]
-    )
-    op.create_index(op.f("ix_user_tenant_id"), "user", ["tenant_id"])
     op.create_check_constraint(
         op.f("ck_user_role"), "user", "role IN ('admin', 'member')"
     )
-    op.create_check_constraint(
-        op.f("ck_user_tenant_required"),
+    op.create_index(
+        "uq_user_single_superadmin",
         "user",
-        "is_superadmin OR tenant_id IS NOT NULL",
+        ["is_superadmin"],
+        unique=True,
+        postgresql_where=sa.text("is_superadmin"),
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint(op.f("ck_user_tenant_required"), "user", type_="check")
+    op.drop_index("uq_user_single_superadmin", table_name="user")
     op.drop_constraint(op.f("ck_user_role"), "user", type_="check")
-    op.drop_index(op.f("ix_user_tenant_id"), table_name="user")
-    op.drop_constraint(op.f("fk_user_tenant_id_tenant"), "user", type_="foreignkey")
-    op.drop_column("user", "tenant_id")
     op.drop_column("user", "is_superadmin")
     op.drop_column("user", "role")
-    op.drop_index("uq_tenant_single_default", table_name="tenant")
-    op.drop_table("tenant")
 
     op.add_column(
         "user", sa.Column("new_id", sa.Integer(), sa.Identity(), nullable=False)

@@ -33,6 +33,7 @@ jobs:
         working-directory: laundoh
     env:
       AUTH_JWT__SECRET_KEY: ci-test-secret-key-not-used-anywhere-else
+      OPENAI_API_KEY: ci-fake-key-openai-is-never-called
       REDIS_URL: redis://localhost:6379/0
       SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL: postgresql://laundoh:laundoh@localhost:5432/laundoh
     steps:

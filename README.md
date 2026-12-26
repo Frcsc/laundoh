@@ -54,33 +54,60 @@ To stop:
 docker compose down
 ```
 
-## Super-admin and tenants
+## Roles
 
-A fresh database has no tenants, so `/user/register` returns `503 Please contact admin` until a default tenant exists. To set one up:
+| Role | How to get it | Can |
+| --- | --- | --- |
+| Super-admin | The `create-superadmin` command. Only one can exist. | Everything an admin can, plus set users' roles |
+| Admin | The super-admin sets it | Create and list knowledge bases, and chat |
+| Member | `/user/register`, open to anyone | Chat |
 
-1. Create a super-admin from the command line. It asks for the password twice and doesn't show it:
+Create the super-admin from the command line. It asks for the password twice and doesn't show it:
 
-   ```bash
-   docker compose exec app python -m app.cli create-superadmin --email you@example.com
-   ```
+```bash
+docker compose exec app python -m app.cli create-superadmin --email you@example.com
+```
 
-2. Log in as the super-admin with `POST /user/token`.
-3. Create the default tenant with `POST /admin/tenants`:
+To make a user an admin, log in as the super-admin with `POST /user/token`, then call `PATCH /admin/users/{id}/role`. `/user/register` and `/user/profile` return the user's `id`.
+
+```json
+{"role": "admin"}
+```
+
+Send `{"role": "member"}` to undo it. The super-admin's own role can't be changed.
+
+## Knowledge bases and chat
+
+Pick the AI provider with `AI_PROVIDER` in `.env`. Only the chosen provider's key is required; the app won't start without it.
+
+| `AI_PROVIDER` | Key | Model setting (default) |
+| --- | --- | --- |
+| `openai` (default) | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-6-luna`) |
+| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-haiku-5-5`) |
+
+Restart the app after changing it.
+
+1. As an admin, create a knowledge base with `POST /knowledge-bases`. Names are unique and stored in lowercase. The AI only answers questions within the knowledge bases' descriptions:
 
    ```json
-   {"name": "Acme", "slug": "acme", "type": "default"}
+   {"name": "Banking", "description": "Personal bank accounts and loans"}
    ```
 
-New users who register join the default tenant as `member`.
+2. As any user, start a conversation with `POST /ai/conversations`. The body can be empty, or set a title:
 
-Rules, enforced by the database as well as the API:
+   ```json
+   {"title": "My savings"}
+   ```
 
-- Tenant names and slugs are unique. Names are stored in lowercase, so `Acme` and `acme` count as the same name.
-- Only one tenant can have `type` `default`. Others are `standard`.
-- Each tenant records who created it (`created_by_id`) and when (`created_at`).
-- Super-admins don't belong to a tenant. Every other user must.
+3. Ask a question with `POST /ai/conversations/{id}/messages`:
 
-`GET /admin/tenants` lists tenants. Both `/admin` endpoints are for super-admins only (`403` for anyone else).
+   ```json
+   {"content": "What is a savings account?"}
+   ```
+
+Until at least one knowledge base exists, questions return `503` and ask the user to contact admin. Users only see their own conversations.
+
+Answers come from the model's general knowledge, not from documents, so don't rely on them for real legal or financial questions yet.
 
 ## Tests
 

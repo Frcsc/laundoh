@@ -1,7 +1,6 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +14,7 @@ from app.core.security import (
     get_user,
     revoke_all_tokens,
 )
-from app.models.user import Tenant, User, UserProfile
+from app.models.user import User, UserProfile
 from app.schemas.user import (
     LoginSchema,
     ProfileResponse,
@@ -51,19 +50,11 @@ async def register_user(
             detail="An account with this email already exists",
         )
 
-    tenant = await db.scalar(select(Tenant).filter_by(type="default"))
-    if tenant is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Please contact admin",
-        )
-
     password = get_hashed_password(payload.password)
 
     user = User(
         email=payload.email,
         password=password,
-        tenant_id=tenant.id,
         profile=UserProfile(),
     )
     db.add(user)

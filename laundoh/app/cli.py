@@ -4,6 +4,7 @@ import getpass
 import sys
 
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.core.config import SessionLocal
 from app.core.security import get_hashed_password, get_user
@@ -12,6 +13,8 @@ from app.schemas.user import UserSchema
 
 
 async def create_superadmin(db, email: str, password: str) -> User:
+    if await db.scalar(select(User.id).filter_by(is_superadmin=True)):
+        raise ValueError("A super-admin already exists")
     if await get_user(db, email):
         raise ValueError("An account with this email already exists")
     user = User(
