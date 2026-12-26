@@ -1,0 +1,327 @@
+import asyncio
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from anthropic import AnthropicError
+from openai import OpenAIError
+from pydantic import SecretStr
+
+from app.api import ai as ai_api
+from app.core.config import get_db
+from app.core.settings import settings
+from app.main import app
+from app.schemas.ai import AIAnswer
+from app.services.ai import (
+    AIServiceError,
+    AnthropicService,
+    OpenAIService,
+    create_ai_service,
+    get_ai_service,
+)
+from app.tests.test_admin import (  # noqa: F401
+    _login,
+    _no_rate_limit,
+    _register,
+    _session,
+    _set_role,
+    client,
+    superadmin,
+)
+
+
+class FakeAI:
+    def __init__(self):
+        self.calls = []
+        self.fail = False
+        self.in_scope = True
+
+    async def answer(self, instructions, messages):
+        self.calls.append((instructions, messages))
+        if self.fail:
+            raise AIServiceError
+        return AIAnswer(answer=f"answer {len(self.calls)}", in_scope=self.in_scope)
+
+
+@pytest.fixture
+def ai(client, monkeypatch):
+    monkeypatch.setattr(ai_api, "rate_limit", _no_rate_limit)
+    fake = FakeAI()
+    app.dependency_overrides[get_ai_service] = lambda: fake
+    return fake
+
+
+@pytest.fixture
+def people(client, superadmin, ai):
+    _, root = superadmin
+
+    def add_user(email, role=None):
+        user_id = _register(client, email).json()["id"]
+        if role:
+            assert _set_role(client, root, user_id, role).status_code == 200
+        return SimpleNamespace(id=user_id, headers=_login(client, email))
+
+    return SimpleNamespace(
+        root=SimpleNamespace(headers=root),
+        admin=add_user("admin@example.com", "admin"),
+        member=add_user("member@example.com"),
+        other=add_user("other@example.com"),
+    )
+
+
+def _create_kb(client, user, name="Banking", description=None):
+    return client.post(
+        "/knowledge-bases",
+        headers=user.headers,
+        json={"name": name, "description": description},
+    )
+
+
+def _start(client, user):
+    return client.post("/ai/conversations", headers=user.headers, json={})
+
+
+def _ask(client, user, conversation_id, content="Hello?"):
+    return client.post(
+        f"/ai/conversations/{conversation_id}/messages",
+        headers=user.headers,
+        json={"content": content},
+    )
+
+
+def _messages(client, user, conversation_id):
+    url = f"/ai/conversations/{conversation_id}"
+    return client.get(url, headers=user.headers).json()["messages"]
+
+
+@pytest.fixture
+def conversation_id(client, people):
+    _create_kb(client, people.admin, "Banking", "Bank accounts")
+    _create_kb(client, people.admin, "Loans")
+    return _start(client, people.member).json()["id"]
+
+
+def test_admins_and_superadmin_create_knowledge_bases(client, people):
+    assert _create_kb(client, people.admin, "Banking").status_code == 201
+    assert _create_kb(client, people.root, "Loans").status_code == 201
+    assert _create_kb(client, people.member, "Cards").status_code == 403
+
+
+def test_only_admins_list_knowledge_bases(client, people):
+    _create_kb(client, people.admin, "Banking")
+
+    listed = client.get("/knowledge-bases", headers=people.admin.headers)
+
+    assert [kb["name"] for kb in listed.json()] == ["banking"]
+    assert client.get(
+        "/knowledge-bases", headers=people.member.headers
+    ).status_code == (403)
+
+
+def test_knowledge_base_names_are_unique_and_lowercase(client, people):
+    assert _create_kb(client, people.admin, "Banking").json()["name"] == "banking"
+    assert _create_kb(client, people.admin, "BANKING").status_code == 409
+
+
+def test_question_is_answered_using_all_knowledge_bases(
+    client, people, ai, conversation_id
+):
+    first = _ask(client, people.member, conversation_id, "First?")
+    _ask(client, people.member, conversation_id, "Second?")
+
+    assert first.status_code == 201
+    assert first.json()["content"] == "answer 1"
+    assert first.json()["in_scope"] is True
+    instructions, messages = ai.calls[1]
+    assert "- banking: Bank accounts" in instructions
+    assert "- loans" in instructions
+    assert messages == [
+        {"role": "user", "content": "First?"},
+        {"role": "assistant", "content": "answer 1"},
+        {"role": "user", "content": "Second?"},
+    ]
+    assert [
+        m["content"] for m in _messages(client, people.member, conversation_id)
+    ] == [
+        "First?",
+        "answer 1",
+        "Second?",
+        "answer 2",
+    ]
+
+
+def test_off_topic_answer_is_flagged(client, people, ai, conversation_id):
+    ai.in_scope = False
+
+    response = _ask(client, people.member, conversation_id, "Pancake recipe?")
+
+    assert response.json()["in_scope"] is False
+
+
+def test_question_without_knowledge_bases_asks_to_contact_admin(client, people, ai):
+    conversation_id = _start(client, people.member).json()["id"]
+
+    response = _ask(client, people.member, conversation_id)
+
+    assert response.status_code == 503
+    assert "Please contact admin" in response.json()["detail"]
+    assert ai.calls == []
+    assert _messages(client, people.member, conversation_id) == []
+
+
+def test_history_is_capped(client, people, ai, conversation_id, monkeypatch):
+    monkeypatch.setattr(settings, "AI_HISTORY_LIMIT", 2)
+    for question in ("First?", "Second?", "Third?"):
+        _ask(client, people.member, conversation_id, question)
+
+    assert [m["content"] for m in ai.calls[2][1]] == ["Second?", "answer 2", "Third?"]
+
+
+def test_failed_answer_saves_nothing(client, people, ai, conversation_id):
+    ai.fail = True
+
+    response = _ask(client, people.member, conversation_id)
+
+    assert response.status_code == 503
+    assert _messages(client, people.member, conversation_id) == []
+
+
+def test_conversation_is_private_to_its_owner(client, people, ai, conversation_id):
+    for user in (people.other, people.admin, people.root):
+        url = f"/ai/conversations/{conversation_id}"
+        assert client.get(url, headers=user.headers).status_code == 404
+        assert _ask(client, user, conversation_id).status_code == 404
+        assert client.get("/ai/conversations", headers=user.headers).json() == []
+    assert ai.calls == []
+
+
+def test_unknown_conversation_is_not_found(client, people):
+    assert _ask(client, people.member, uuid.uuid4()).status_code == 404
+
+
+@pytest.mark.parametrize("content", ["", "   ", "x" * 2001])
+def test_invalid_question_is_rejected(client, people, ai, conversation_id, content):
+    assert _ask(client, people.member, conversation_id, content).status_code == 422
+    assert ai.calls == []
+
+
+def test_database_connection_is_released_during_ai_call(
+    client, people, conversation_id
+):
+    sessions, in_transaction = [], []
+
+    async def tracked_db():
+        async with _session(client.conn) as session:
+            sessions.append(session)
+            yield session
+
+    class CheckingAI:
+        async def answer(self, instructions, messages):
+            in_transaction.append(sessions[-1].in_transaction())
+            return AIAnswer(answer="ok", in_scope=True)
+
+    app.dependency_overrides[get_db] = tracked_db
+    app.dependency_overrides[get_ai_service] = CheckingAI
+
+    assert _ask(client, people.member, conversation_id).status_code == 201
+    assert in_transaction == [False]
+
+
+def _answer_with(parse):
+    service = OpenAIService()
+    service._client = SimpleNamespace(responses=SimpleNamespace(parse=parse))
+    return asyncio.run(service.answer("rules", [{"role": "user", "content": "Hi"}]))
+
+
+def test_openai_service_uses_settings():
+    sent = {}
+
+    async def parse(**kwargs):
+        sent.update(kwargs)
+        reply = AIAnswer(answer="Hello", in_scope=True)
+        return SimpleNamespace(status="completed", output_parsed=reply)
+
+    assert _answer_with(parse) == AIAnswer(answer="Hello", in_scope=True)
+    assert sent["text_format"] is AIAnswer
+    assert sent["model"] == settings.OPENAI_MODEL
+    assert sent["max_output_tokens"] == settings.AI_MAX_OUTPUT_TOKENS
+    assert sent["store"] is False
+
+
+def test_openai_service_rejects_errors_and_cut_off_answers():
+    async def broken(**kwargs):
+        raise OpenAIError("down")
+
+    async def cut_off(**kwargs):
+        return SimpleNamespace(
+            status="incomplete", output_parsed=None, incomplete_details=None
+        )
+
+    async def empty(**kwargs):
+        reply = AIAnswer(answer="", in_scope=True)
+        return SimpleNamespace(
+            status="completed", output_parsed=reply, incomplete_details=None
+        )
+
+    for parse in (broken, cut_off, empty):
+        with pytest.raises(AIServiceError):
+            _answer_with(parse)
+
+
+@pytest.mark.parametrize(
+    "provider, service_class",
+    [("openai", OpenAIService), ("anthropic", AnthropicService)],
+)
+def test_ai_provider_setting_picks_the_service(monkeypatch, provider, service_class):
+    monkeypatch.setattr(settings, "AI_PROVIDER", provider)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", SecretStr("key"))
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", SecretStr("key"))
+
+    assert isinstance(create_ai_service(), service_class)
+
+
+def _anthropic_answer_with(parse, monkeypatch):
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", SecretStr("key"))
+    service = AnthropicService()
+    service._client = SimpleNamespace(messages=SimpleNamespace(parse=parse))
+    return asyncio.run(service.answer("rules", [{"role": "user", "content": "Hi"}]))
+
+
+def test_anthropic_service_uses_settings(monkeypatch):
+    sent = {}
+
+    async def parse(**kwargs):
+        sent.update(kwargs)
+        reply = AIAnswer(answer="Hello", in_scope=True)
+        return SimpleNamespace(stop_reason="end_turn", parsed_output=reply)
+
+    assert _anthropic_answer_with(parse, monkeypatch) == AIAnswer(
+        answer="Hello", in_scope=True
+    )
+    assert sent["model"] == settings.ANTHROPIC_MODEL == "claude-haiku-5-5"
+    assert sent["max_tokens"] == settings.AI_MAX_OUTPUT_TOKENS
+    assert sent["system"] == "rules"
+    assert sent["messages"] == [{"role": "user", "content": "Hi"}]
+    assert sent["output_format"] is AIAnswer
+
+
+def test_anthropic_service_rejects_errors_refusals_and_cut_off_answers(monkeypatch):
+    async def broken(**kwargs):
+        raise AnthropicError("down")
+
+    def reply(stop_reason, parsed):
+        async def parse(**kwargs):
+            return SimpleNamespace(stop_reason=stop_reason, parsed_output=parsed)
+
+        return parse
+
+    full = AIAnswer(answer="Hi", in_scope=True)
+    for parse in (
+        broken,
+        reply("refusal", full),
+        reply("max_tokens", None),
+        reply("end_turn", None),
+        reply("end_turn", AIAnswer(answer="", in_scope=True)),
+    ):
+        with pytest.raises(AIServiceError):
+            _anthropic_answer_with(parse, monkeypatch)

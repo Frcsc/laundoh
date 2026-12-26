@@ -29,9 +29,7 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 async def get_user(db: AsyncSession, email: str):
     result = await db.execute(
-        select(User)
-        .filter_by(email=email)
-        .options(selectinload(User.profile), selectinload(User.tenant))
+        select(User).filter_by(email=email).options(selectinload(User.profile))
     )
     return result.scalars().first()
 
@@ -88,6 +86,15 @@ async def get_current_superadmin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Super-admin access required",
+        )
+    return user
+
+
+async def get_current_admin(user: Annotated[User, Depends(get_current_user)]):
+    if user.role != "admin" and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
         )
     return user
 
