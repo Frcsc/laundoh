@@ -6,8 +6,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
+from app.api.ai import router as ai_router
 from app.api.user import router as user_router
 from app.core.settings import settings
+from app.services.ai import create_ai_service
 
 app_logger = logging.getLogger("app")
 if not app_logger.handlers:
@@ -29,8 +31,11 @@ async def lifespan(app: FastAPI):
         settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
     )
 
+    app.state.ai = create_ai_service()
+
     yield  # Application runs here
 
+    await app.state.ai.close()
     await app.state.redis.aclose()
 
     # 3) Graceful shutdown tasks (nothing yet)
@@ -48,12 +53,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(user_router, prefix="/user")
 app.include_router(admin_router, prefix="/admin")
+app.include_router(ai_router)
 
 
 @app.get("/ai/health", tags=["health"])

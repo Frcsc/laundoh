@@ -78,3 +78,50 @@ def test_invalid_log_level_is_rejected(monkeypatch):
 
     with pytest.raises(ValidationError, match="LOG_LEVEL"):
         GlobalSettings(_env_file=None)
+
+
+def _ai_settings(monkeypatch, **env):
+    monkeypatch.setenv("AUTH_JWT__SECRET_KEY", STRONG_KEY)
+    monkeypatch.setenv(
+        "SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL",
+        "postgresql://laundoh:laundoh@localhost:5432/laundoh",
+    )
+    for name in ("AI_PROVIDER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return DevSettings(_env_file=None)
+
+
+def test_ai_provider_defaults_to_openai(monkeypatch):
+    assert _ai_settings(monkeypatch, OPENAI_API_KEY="key").AI_PROVIDER == "openai"
+
+
+@pytest.mark.parametrize(
+    "env, missing",
+    [
+        ({}, "OPENAI_API_KEY"),
+        ({"AI_PROVIDER": "anthropic", "OPENAI_API_KEY": "key"}, "ANTHROPIC_API_KEY"),
+    ],
+)
+def test_chosen_ai_provider_key_is_required(monkeypatch, env, missing):
+    with pytest.raises(ValidationError, match=missing):
+        _ai_settings(monkeypatch, **env)
+
+
+def test_empty_key_counts_as_missing(monkeypatch):
+    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY is required"):
+        _ai_settings(monkeypatch, AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="")
+
+
+def test_anthropic_provider_does_not_need_openai_key(monkeypatch):
+    settings = _ai_settings(
+        monkeypatch, AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="key"
+    )
+
+    assert settings.OPENAI_API_KEY is None
+
+
+def test_unknown_ai_provider_is_rejected(monkeypatch):
+    with pytest.raises(ValidationError, match="AI_PROVIDER"):
+        _ai_settings(monkeypatch, AI_PROVIDER="gemini", OPENAI_API_KEY="key")

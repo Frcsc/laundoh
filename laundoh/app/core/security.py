@@ -92,6 +92,15 @@ async def get_current_superadmin(
     return user
 
 
+async def get_current_admin(user: Annotated[User, Depends(get_current_user)]):
+    if user.role != "admin" and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
+
+
 async def revoke_all_tokens(db: Annotated[AsyncSession, Depends(get_db)], user: User):
     """Invalidate every access token previously issued to this user (logout-everywhere / password change)."""
     user.token_version += 1
