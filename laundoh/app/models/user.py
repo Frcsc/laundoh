@@ -16,32 +16,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base_models import BaseModel
 
 
-class Tenant(BaseModel):
-    __tablename__ = "tenant"
-
-    name: Mapped[str] = mapped_column(String, unique=True)
-    slug: Mapped[str] = mapped_column(String, unique=True)
-    type: Mapped[str] = mapped_column(String, server_default="standard")
-    created_by_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("user.id", use_alter=True)
-    )
-    created_by: Mapped["User"] = relationship(foreign_keys=[created_by_id])
-    users: Mapped[list["User"]] = relationship(
-        back_populates="tenant", foreign_keys="User.tenant_id"
-    )
-
-    __table_args__ = (
-        CheckConstraint("type IN ('default', 'standard')", name="type"),
-        CheckConstraint("name = lower(name)", name="name_lowercase"),
-        Index(
-            "uq_tenant_single_default",
-            "type",
-            unique=True,
-            postgresql_where="type = 'default'",
-        ),
-    )
-
-
 class User(BaseModel):
     __tablename__ = "user"
 
@@ -53,18 +27,15 @@ class User(BaseModel):
     )
     role: Mapped[str] = mapped_column(String, server_default="member")
     is_superadmin: Mapped[bool] = mapped_column(Boolean, server_default=false())
-    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("tenant.id"), index=True
-    )
-    tenant: Mapped["Tenant | None"] = relationship(
-        back_populates="users", foreign_keys=[tenant_id]
-    )
     profile: Mapped["UserProfile"] = relationship(back_populates="user")
 
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'member')", name="role"),
-        CheckConstraint(
-            "is_superadmin OR tenant_id IS NOT NULL", name="tenant_required"
+        Index(
+            "uq_user_single_superadmin",
+            "is_superadmin",
+            unique=True,
+            postgresql_where="is_superadmin",
         ),
     )
 
