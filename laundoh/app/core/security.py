@@ -29,9 +29,7 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 async def get_user(db: AsyncSession, email: str):
     result = await db.execute(
-        select(User)
-        .filter_by(email=email)
-        .options(selectinload(User.profile), selectinload(User.tenant))
+        select(User).filter_by(email=email).options(selectinload(User.profile))
     )
     return result.scalars().first()
 
