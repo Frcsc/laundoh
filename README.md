@@ -87,6 +87,16 @@ Pick the AI provider with `AI_PROVIDER` in `.env`. Only the chosen provider's ke
 
 Restart the app after changing it.
 
+### Question moderation
+
+Every question is checked with OpenAI's `omni-moderation-latest` before the AI answers. It's on by default; turn it off with `AI_MODERATION_ENABLED=false`. While it's on, `OPENAI_API_KEY` is required, even with `AI_PROVIDER=anthropic`.
+
+- **Flagged:** the AI isn't called. The reply is `201` with "I can't help with that request." and `in_scope: false`.
+- **Every question is saved with its result** on the `message` row: `moderation_flagged` (`true`/`false`) and `moderation_categories` (e.g. `["harassment"]`), for auditing.
+- **If moderation is unavailable**, the question is answered as normal and saved with both fields empty, meaning "not checked".
+
+The AI's instructions also tell it to keep a respectful tone: no swearing, and no racist, discriminatory, hateful, harassing or sexual content.
+
 1. As an admin, create a knowledge base with `POST /knowledge-bases`. Names are unique and stored in lowercase. The AI only answers questions within the knowledge bases' descriptions:
 
    ```json

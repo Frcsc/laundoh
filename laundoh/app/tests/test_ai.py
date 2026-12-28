@@ -6,23 +6,29 @@ import pytest
 from anthropic import AnthropicError
 from openai import OpenAIError
 from pydantic import SecretStr
+from sqlalchemy import select
 
 from app.api import ai as ai_api
 from app.core.config import get_db
 from app.core.settings import settings
 from app.main import app
+from app.models.ai import Message
 from app.schemas.ai import AIAnswer
 from app.services.ai import (
     AIServiceError,
     AnthropicService,
+    ModerationResult,
+    OpenAIModerator,
     OpenAIService,
     create_ai_service,
     get_ai_service,
+    get_moderator,
 )
 from app.tests.test_admin import (  # noqa: F401
     _login,
     _no_rate_limit,
     _register,
+    _run,
     _session,
     _set_role,
     client,
@@ -43,12 +49,39 @@ class FakeAI:
         return AIAnswer(answer=f"answer {len(self.calls)}", in_scope=self.in_scope)
 
 
+class FakeModerator:
+    def __init__(self):
+        self.result = ModerationResult(flagged=False, categories=[])
+
+    async def check(self, text):
+        return self.result
+
+
 @pytest.fixture
-def ai(client, monkeypatch):
+def moderator(client):
+    fake = FakeModerator()
+    app.dependency_overrides[get_moderator] = lambda: fake
+    return fake
+
+
+@pytest.fixture
+def ai(client, moderator, monkeypatch):
     monkeypatch.setattr(ai_api, "rate_limit", _no_rate_limit)
     fake = FakeAI()
     app.dependency_overrides[get_ai_service] = lambda: fake
     return fake
+
+
+def _saved_messages(client, conversation_id):
+    async def load(session):
+        result = await session.scalars(
+            select(Message)
+            .filter_by(conversation_id=uuid.UUID(conversation_id))
+            .order_by(Message.created_at)
+        )
+        return result.all()
+
+    return _run(client, load)
 
 
 @pytest.fixture
@@ -325,3 +358,98 @@ def test_anthropic_service_rejects_errors_refusals_and_cut_off_answers(monkeypat
     ):
         with pytest.raises(AIServiceError):
             _anthropic_answer_with(parse, monkeypatch)
+
+
+def test_flagged_question_is_refused_saved_and_marked(
+    client, people, ai, moderator, conversation_id
+):
+    moderator.result = ModerationResult(flagged=True, categories=["harassment"])
+
+    response = _ask(client, people.member, conversation_id, "Something abusive")
+
+    assert response.status_code == 201
+    assert response.json()["content"] == "I can't help with that request."
+    assert response.json()["in_scope"] is False
+    assert ai.calls == []
+    question, refusal = _saved_messages(client, conversation_id)
+    assert (question.content, question.moderation_flagged) == (
+        "Something abusive",
+        True,
+    )
+    assert question.moderation_categories == ["harassment"]
+    assert refusal.role == "assistant"
+    assert refusal.moderation_flagged is None
+
+
+def test_clean_question_is_saved_as_checked(client, people, ai, conversation_id):
+    _ask(client, people.member, conversation_id)
+
+    question, answer = _saved_messages(client, conversation_id)
+    assert (question.moderation_flagged, question.moderation_categories) == (False, [])
+    assert answer.moderation_flagged is None
+
+
+def test_question_is_answered_and_saved_unchecked_when_moderation_is_down(
+    client, people, ai, moderator, conversation_id
+):
+    moderator.result = None
+
+    response = _ask(client, people.member, conversation_id)
+
+    assert response.status_code == 201
+    assert len(ai.calls) == 1
+    question, _ = _saved_messages(client, conversation_id)
+    assert (question.moderation_flagged, question.moderation_categories) == (None, None)
+
+
+def test_question_is_saved_unchecked_when_moderation_is_off(
+    client, people, ai, conversation_id
+):
+    app.dependency_overrides[get_moderator] = lambda: None
+
+    assert _ask(client, people.member, conversation_id).status_code == 201
+    question, _ = _saved_messages(client, conversation_id)
+    assert question.moderation_flagged is None
+
+
+def test_instructions_include_tone_guardrails(client, people, ai, conversation_id):
+    _ask(client, people.member, conversation_id)
+
+    instructions = ai.calls[0][0]
+    assert "Never swear" in instructions
+    assert "racist" in instructions
+
+
+def _moderate_with(create, monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", SecretStr("key"))
+    moderator = OpenAIModerator()
+    moderator._client = SimpleNamespace(moderations=SimpleNamespace(create=create))
+    return asyncio.run(moderator.check("text"))
+
+
+def test_openai_moderator_returns_flagged_categories(monkeypatch):
+    sent = {}
+
+    async def create(**kwargs):
+        sent.update(kwargs)
+        categories = SimpleNamespace(
+            model_dump=lambda by_alias: {
+                "violence": True,
+                "illicit/violent": True,
+                "hate": False,
+            }
+        )
+        result = SimpleNamespace(flagged=True, categories=categories)
+        return SimpleNamespace(results=[result])
+
+    assert _moderate_with(create, monkeypatch) == ModerationResult(
+        flagged=True, categories=["illicit/violent", "violence"]
+    )
+    assert sent == {"model": "omni-moderation-latest", "input": "text"}
+
+
+def test_openai_moderator_returns_none_when_unavailable(monkeypatch):
+    async def broken(**kwargs):
+        raise OpenAIError("down")
+
+    assert _moderate_with(broken, monkeypatch) is None

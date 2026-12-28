@@ -4,7 +4,7 @@ from typing import Protocol
 from anthropic import AnthropicError, AsyncAnthropic
 from fastapi import Request
 from openai import AsyncOpenAI, OpenAIError
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.core.settings import settings
 from app.schemas.ai import AIAnswer
@@ -96,6 +96,45 @@ class AnthropicService:
 
     async def close(self) -> None:
         await self._client.close()
+
+
+class ModerationResult(BaseModel):
+    flagged: bool
+    categories: list[str]
+
+
+class OpenAIModerator:
+    def __init__(self) -> None:
+        self._client = AsyncOpenAI(
+            api_key=settings.OPENAI_API_KEY.get_secret_value(),
+            timeout=10,
+            max_retries=1,
+        )
+
+    async def check(self, text: str) -> ModerationResult | None:
+        try:
+            response = await self._client.moderations.create(
+                model="omni-moderation-latest", input=text
+            )
+        except OpenAIError as exc:
+            logger.warning(
+                "Moderation unavailable, not checked: %s", type(exc).__name__
+            )
+            return None
+
+        result = response.results[0]
+        categories = result.categories.model_dump(by_alias=True)
+        return ModerationResult(
+            flagged=result.flagged,
+            categories=sorted(name for name, hit in categories.items() if hit),
+        )
+
+    async def close(self) -> None:
+        await self._client.close()
+
+
+def get_moderator(request: Request) -> OpenAIModerator | None:
+    return request.app.state.moderator
 
 
 def create_ai_service() -> AIService:
