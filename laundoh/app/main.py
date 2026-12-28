@@ -9,7 +9,7 @@ from app.api.admin import router as admin_router
 from app.api.ai import router as ai_router
 from app.api.user import router as user_router
 from app.core.settings import settings
-from app.services.ai import create_ai_service
+from app.services.ai import OpenAIModerator, create_ai_service
 
 app_logger = logging.getLogger("app")
 if not app_logger.handlers:
@@ -32,10 +32,13 @@ async def lifespan(app: FastAPI):
     )
 
     app.state.ai = create_ai_service()
+    app.state.moderator = OpenAIModerator() if settings.AI_MODERATION_ENABLED else None
 
     yield  # Application runs here
 
     await app.state.ai.close()
+    if app.state.moderator:
+        await app.state.moderator.close()
     await app.state.redis.aclose()
 
     # 3) Graceful shutdown tasks (nothing yet)

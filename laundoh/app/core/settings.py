@@ -20,6 +20,7 @@ class GlobalSettings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "DEBUG"
     CORS_ORIGINS: list[str] = []
     AI_PROVIDER: Literal["openai", "anthropic"] = "openai"
+    AI_MODERATION_ENABLED: bool = True
     OPENAI_MODEL: str = "gpt-6-luna"
     ANTHROPIC_MODEL: str = "claude-haiku-5-5"
     AI_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=16)
@@ -44,6 +45,10 @@ class ProdSettings(GlobalSettings):
         if getattr(self, key_name) is None:
             raise ValueError(
                 f"{key_name} is required when AI_PROVIDER is {self.AI_PROVIDER}"
+            )
+        if self.AI_MODERATION_ENABLED and self.OPENAI_API_KEY is None:
+            raise ValueError(
+                "OPENAI_API_KEY is required when AI_MODERATION_ENABLED is true"
             )
         return self
 
