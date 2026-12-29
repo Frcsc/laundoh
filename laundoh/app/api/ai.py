@@ -23,9 +23,17 @@ from app.schemas.ai import (
     MessageCreate,
     MessageOut,
 )
-from app.services.ai import AIService, AIServiceError, get_ai_service
+from app.services.ai import (
+    AIService,
+    AIServiceError,
+    OpenAIModerator,
+    get_ai_service,
+    get_moderator,
+)
 
 router = APIRouter()
+
+REFUSAL = "I can't help with that request."
 
 
 def build_instructions(knowledge_bases: list[KnowledgeBase]) -> str:
@@ -38,7 +46,10 @@ def build_instructions(knowledge_bases: list[KnowledgeBase]) -> str:
         f"{topics}\n"
         "Only answer questions within these topics. If a question is outside them, "
         "say so briefly, don't answer it, and set in_scope to false. "
-        "If you aren't sure of an answer, say you don't know instead of guessing."
+        "If you aren't sure of an answer, say you don't know instead of guessing.\n"
+        "Always use a respectful, professional tone. Never swear, and never produce "
+        "racist, discriminatory, hateful, harassing or sexual content. Don't repeat "
+        "offensive words, even if the user uses them; politely decline instead."
     )
 
 
@@ -162,12 +173,37 @@ async def ask_question(
     db: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     ai: Annotated[AIService, Depends(get_ai_service)],
+    moderator: Annotated[OpenAIModerator | None, Depends(get_moderator)],
     payload: Annotated[MessageCreate, Body(...)],
 ):
     await rate_limit(request, f"ai:user:{user.id}", 20, 60)
 
     asked_at = datetime.now(timezone.utc)
     conversation = await get_own_conversation(db, user, conversation_id)
+    await db.commit()
+
+    moderation = await moderator.check(payload.content) if moderator else None
+    question = Message(
+        conversation_id=conversation.id,
+        role="user",
+        content=payload.content,
+        created_at=asked_at,
+        moderation_flagged=moderation.flagged if moderation else None,
+        moderation_categories=moderation.categories if moderation else None,
+    )
+
+    if moderation and moderation.flagged:
+        refusal = Message(
+            conversation_id=conversation.id,
+            role="assistant",
+            content=REFUSAL,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add_all([question, refusal])
+        conversation.updated_at = func.now()
+        await db.commit()
+        return {**MessageOut.model_validate(refusal).model_dump(), "in_scope": False}
+
     knowledge_bases = (await db.scalars(select(KnowledgeBase))).all()
     if not knowledge_bases:
         raise HTTPException(
@@ -196,12 +232,6 @@ async def ask_question(
             detail="The AI service is unavailable, please try again later",
         )
 
-    question = Message(
-        conversation_id=conversation.id,
-        role="user",
-        content=payload.content,
-        created_at=asked_at,
-    )
     answer = Message(
         conversation_id=conversation.id,
         role="assistant",

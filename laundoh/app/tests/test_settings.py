@@ -86,7 +86,12 @@ def _ai_settings(monkeypatch, **env):
         "SQLALCHEMY_DATABASE_URL__SQLALCHEMY_DATABASE_URL",
         "postgresql://laundoh:laundoh@localhost:5432/laundoh",
     )
-    for name in ("AI_PROVIDER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+    for name in (
+        "AI_PROVIDER",
+        "AI_MODERATION_ENABLED",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -114,12 +119,24 @@ def test_empty_key_counts_as_missing(monkeypatch):
         _ai_settings(monkeypatch, AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="")
 
 
-def test_anthropic_provider_does_not_need_openai_key(monkeypatch):
+def test_anthropic_provider_without_moderation_does_not_need_openai_key(monkeypatch):
     settings = _ai_settings(
-        monkeypatch, AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="key"
+        monkeypatch,
+        AI_PROVIDER="anthropic",
+        ANTHROPIC_API_KEY="key",
+        AI_MODERATION_ENABLED="false",
     )
 
     assert settings.OPENAI_API_KEY is None
+
+
+def test_moderation_is_on_by_default(monkeypatch):
+    assert _ai_settings(monkeypatch, OPENAI_API_KEY="key").AI_MODERATION_ENABLED
+
+
+def test_moderation_needs_openai_key_with_anthropic_provider(monkeypatch):
+    with pytest.raises(ValidationError, match="AI_MODERATION_ENABLED"):
+        _ai_settings(monkeypatch, AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="key")
 
 
 def test_unknown_ai_provider_is_rejected(monkeypatch):
