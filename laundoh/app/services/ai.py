@@ -4,12 +4,32 @@ from typing import Protocol
 from anthropic import AnthropicError, AsyncAnthropic
 from fastapi import Request
 from openai import AsyncOpenAI, OpenAIError
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from app.core.settings import settings
-from app.schemas.ai import AIAnswer
+from app.models.ai import KnowledgeBase
+from app.schemas.ai import AIAnswer, ModerationResult
 
 logger = logging.getLogger(__name__)
+
+REFUSAL = "I can't help with that request."
+
+
+def build_instructions(knowledge_bases: list[KnowledgeBase]) -> str:
+    topics = "\n".join(
+        f"- {kb.name}: {kb.description}" if kb.description else f"- {kb.name}"
+        for kb in knowledge_bases
+    )
+    return (
+        "You answer questions about these topics:\n"
+        f"{topics}\n"
+        "Only answer questions within these topics. If a question is outside them, "
+        "say so briefly, don't answer it, and set in_scope to false. "
+        "If you aren't sure of an answer, say you don't know instead of guessing.\n"
+        "Always use a respectful, professional tone. Never swear, and never produce "
+        "racist, discriminatory, hateful, harassing or sexual content. Don't repeat "
+        "offensive words, even if the user uses them; politely decline instead."
+    )
 
 
 class AIServiceError(Exception):
@@ -96,11 +116,6 @@ class AnthropicService:
 
     async def close(self) -> None:
         await self._client.close()
-
-
-class ModerationResult(BaseModel):
-    flagged: bool
-    categories: list[str]
 
 
 class OpenAIModerator:

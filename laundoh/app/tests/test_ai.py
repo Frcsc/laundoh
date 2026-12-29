@@ -12,12 +12,11 @@ from app.api import ai as ai_api
 from app.core.config import get_db
 from app.core.settings import settings
 from app.main import app
-from app.models.ai import Message
-from app.schemas.ai import AIAnswer
+from app.models.ai import Conversation, Message
+from app.schemas.ai import AIAnswer, ModerationResult
 from app.services.ai import (
     AIServiceError,
     AnthropicService,
-    ModerationResult,
     OpenAIModerator,
     OpenAIService,
     create_ai_service,
@@ -110,16 +109,15 @@ def _create_kb(client, user, name="Banking", description=None):
     )
 
 
-def _start(client, user):
-    return client.post("/ai/conversations", headers=user.headers, json={})
+def _ask(client, user, conversation_id=None, content="Hello?"):
+    body = {"content": content}
+    if conversation_id:
+        body["conversation_id"] = str(conversation_id)
+    return client.post("/ai/messages", headers=user.headers, json=body)
 
 
-def _ask(client, user, conversation_id, content="Hello?"):
-    return client.post(
-        f"/ai/conversations/{conversation_id}/messages",
-        headers=user.headers,
-        json={"content": content},
-    )
+def _conversations(client, user):
+    return client.get("/ai/conversations", headers=user.headers).json()
 
 
 def _messages(client, user, conversation_id):
@@ -128,10 +126,47 @@ def _messages(client, user, conversation_id):
 
 
 @pytest.fixture
-def conversation_id(client, people):
+def knowledge_bases(client, people):
     _create_kb(client, people.admin, "Banking", "Bank accounts")
     _create_kb(client, people.admin, "Loans")
-    return _start(client, people.member).json()["id"]
+
+
+@pytest.fixture
+def conversation_id(client, people, knowledge_bases):
+    conversation_id = uuid.uuid4()
+
+    async def insert(session):
+        session.add(
+            Conversation(id=conversation_id, user_id=uuid.UUID(people.member.id))
+        )
+        await session.commit()
+
+    _run(client, insert)
+    return str(conversation_id)
+
+
+def test_first_message_starts_a_conversation(client, people, ai, knowledge_bases):
+    first = _ask(client, people.member, content="First?")
+    conversation_id = first.json()["conversation_id"]
+    second = _ask(client, people.member, conversation_id, "Second?")
+
+    assert first.status_code == second.status_code == 201
+    assert second.json()["conversation_id"] == conversation_id
+    assert [c["id"] for c in _conversations(client, people.member)] == [conversation_id]
+    assert ai.calls[1][1][:2] == [
+        {"role": "user", "content": "First?"},
+        {"role": "assistant", "content": "answer 1"},
+    ]
+
+
+def test_each_message_without_an_id_starts_a_new_conversation(
+    client, people, ai, knowledge_bases
+):
+    first = _ask(client, people.member).json()["conversation_id"]
+    second = _ask(client, people.member).json()["conversation_id"]
+
+    assert first != second
+    assert len(_conversations(client, people.member)) == 2
 
 
 def test_admins_and_superadmin_create_knowledge_bases(client, people):
@@ -192,14 +227,12 @@ def test_off_topic_answer_is_flagged(client, people, ai, conversation_id):
 
 
 def test_question_without_knowledge_bases_asks_to_contact_admin(client, people, ai):
-    conversation_id = _start(client, people.member).json()["id"]
-
-    response = _ask(client, people.member, conversation_id)
+    response = _ask(client, people.member)
 
     assert response.status_code == 503
     assert "Please contact admin" in response.json()["detail"]
     assert ai.calls == []
-    assert _messages(client, people.member, conversation_id) == []
+    assert _conversations(client, people.member) == []
 
 
 def test_history_is_capped(client, people, ai, conversation_id, monkeypatch):
@@ -219,12 +252,34 @@ def test_failed_answer_saves_nothing(client, people, ai, conversation_id):
     assert _messages(client, people.member, conversation_id) == []
 
 
+def test_failed_first_message_creates_no_conversation(
+    client, people, ai, knowledge_bases
+):
+    ai.fail = True
+
+    assert _ask(client, people.member).status_code == 503
+    assert _conversations(client, people.member) == []
+
+
+def test_flagged_first_message_still_starts_a_conversation(
+    client, people, ai, moderator, knowledge_bases
+):
+    moderator.result = ModerationResult(flagged=True, categories=["harassment"])
+
+    response = _ask(client, people.member, content="Something abusive")
+
+    conversation_id = response.json()["conversation_id"]
+    question, refusal = _saved_messages(client, conversation_id)
+    assert question.moderation_flagged is True
+    assert refusal.content == "I can't help with that request."
+
+
 def test_conversation_is_private_to_its_owner(client, people, ai, conversation_id):
     for user in (people.other, people.admin, people.root):
         url = f"/ai/conversations/{conversation_id}"
         assert client.get(url, headers=user.headers).status_code == 404
         assert _ask(client, user, conversation_id).status_code == 404
-        assert client.get("/ai/conversations", headers=user.headers).json() == []
+        assert _conversations(client, user) == []
     assert ai.calls == []
 
 

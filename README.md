@@ -103,17 +103,19 @@ The AI's instructions also tell it to keep a respectful tone: no swearing, and n
    {"name": "Banking", "description": "Personal bank accounts and loans"}
    ```
 
-2. As any user, start a conversation with `POST /ai/conversations`. The body can be empty, or set a title:
-
-   ```json
-   {"title": "My savings"}
-   ```
-
-3. Ask a question with `POST /ai/conversations/{id}/messages`:
+2. As any user, ask a question with `POST /ai/messages`. The first message starts a new conversation:
 
    ```json
    {"content": "What is a savings account?"}
    ```
+
+   The reply includes `conversation_id`. Send it with the next messages to continue the same conversation:
+
+   ```json
+   {"content": "And a current account?", "conversation_id": "<id>"}
+   ```
+
+`GET /ai/conversations` lists a user's conversations, and `GET /ai/conversations/{id}` shows one with its messages.
 
 Until at least one knowledge base exists, questions return `503` and ask the user to contact admin. Users only see their own conversations.
 
