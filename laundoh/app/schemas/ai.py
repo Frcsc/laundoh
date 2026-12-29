@@ -24,12 +24,6 @@ class KnowledgeBaseOut(BaseModel):
     created_at: datetime
 
 
-class ConversationCreate(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    title: str | None = Field(default=None, min_length=1, max_length=200)
-
-
 class ConversationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -43,6 +37,7 @@ class MessageCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     content: str = Field(..., min_length=1, max_length=2000)
+    conversation_id: uuid.UUID | None = None
 
 
 class AIAnswer(BaseModel):
@@ -50,6 +45,11 @@ class AIAnswer(BaseModel):
     in_scope: bool = Field(
         description="False if the question is outside the topics, otherwise true"
     )
+
+
+class ModerationResult(BaseModel):
+    flagged: bool
+    categories: list[str]
 
 
 class MessageOut(BaseModel):
@@ -62,6 +62,7 @@ class MessageOut(BaseModel):
 
 
 class AnswerOut(MessageOut):
+    conversation_id: uuid.UUID
     in_scope: bool
 
 

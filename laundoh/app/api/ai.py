@@ -11,11 +11,11 @@ from app.core.config import get_db
 from app.core.rate_limit import rate_limit
 from app.core.security import get_current_admin, get_current_user
 from app.core.settings import settings
+from app.db.conversations import get_own_conversation
 from app.models.ai import Conversation, KnowledgeBase, Message
 from app.models.user import User
 from app.schemas.ai import (
     AnswerOut,
-    ConversationCreate,
     ConversationDetail,
     ConversationOut,
     KnowledgeBaseCreate,
@@ -24,46 +24,16 @@ from app.schemas.ai import (
     MessageOut,
 )
 from app.services.ai import (
+    REFUSAL,
     AIService,
     AIServiceError,
     OpenAIModerator,
+    build_instructions,
     get_ai_service,
     get_moderator,
 )
 
 router = APIRouter()
-
-REFUSAL = "I can't help with that request."
-
-
-def build_instructions(knowledge_bases: list[KnowledgeBase]) -> str:
-    topics = "\n".join(
-        f"- {kb.name}: {kb.description}" if kb.description else f"- {kb.name}"
-        for kb in knowledge_bases
-    )
-    return (
-        "You answer questions about these topics:\n"
-        f"{topics}\n"
-        "Only answer questions within these topics. If a question is outside them, "
-        "say so briefly, don't answer it, and set in_scope to false. "
-        "If you aren't sure of an answer, say you don't know instead of guessing.\n"
-        "Always use a respectful, professional tone. Never swear, and never produce "
-        "racist, discriminatory, hateful, harassing or sexual content. Don't repeat "
-        "offensive words, even if the user uses them; politely decline instead."
-    )
-
-
-async def get_own_conversation(
-    db: AsyncSession, user: User, conversation_id: uuid.UUID
-) -> Conversation:
-    conversation = await db.scalar(
-        select(Conversation).filter_by(id=conversation_id, user_id=user.id)
-    )
-    if conversation is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
-        )
-    return conversation
 
 
 @router.post(
@@ -108,24 +78,6 @@ async def list_knowledge_bases(
     return result.all()
 
 
-@router.post(
-    "/ai/conversations",
-    status_code=status.HTTP_201_CREATED,
-    response_model=ConversationOut,
-    tags=["ai"],
-)
-async def create_conversation(
-    db: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
-    payload: Annotated[ConversationCreate, Body(...)],
-):
-    conversation = Conversation(user_id=user.id, title=payload.title)
-    db.add(conversation)
-    await db.commit()
-    await db.refresh(conversation)
-    return conversation
-
-
 @router.get("/ai/conversations", response_model=list[ConversationOut], tags=["ai"])
 async def list_conversations(
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -162,13 +114,12 @@ async def get_conversation(
 
 
 @router.post(
-    "/ai/conversations/{conversation_id}/messages",
+    "/ai/messages",
     status_code=status.HTTP_201_CREATED,
     response_model=AnswerOut,
     tags=["ai"],
 )
 async def ask_question(
-    conversation_id: uuid.UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
@@ -179,7 +130,10 @@ async def ask_question(
     await rate_limit(request, f"ai:user:{user.id}", 20, 60)
 
     asked_at = datetime.now(timezone.utc)
-    conversation = await get_own_conversation(db, user, conversation_id)
+    if payload.conversation_id:
+        conversation = await get_own_conversation(db, user, payload.conversation_id)
+    else:
+        conversation = Conversation(id=uuid.uuid4(), user_id=user.id)
     await db.commit()
 
     moderation = await moderator.check(payload.content) if moderator else None
@@ -199,10 +153,14 @@ async def ask_question(
             content=REFUSAL,
             created_at=datetime.now(timezone.utc),
         )
-        db.add_all([question, refusal])
         conversation.updated_at = func.now()
+        db.add_all([conversation, question, refusal])
         await db.commit()
-        return {**MessageOut.model_validate(refusal).model_dump(), "in_scope": False}
+        return {
+            **MessageOut.model_validate(refusal).model_dump(),
+            "conversation_id": conversation.id,
+            "in_scope": False,
+        }
 
     knowledge_bases = (await db.scalars(select(KnowledgeBase))).all()
     if not knowledge_bases:
@@ -238,10 +196,11 @@ async def ask_question(
         content=reply.answer,
         created_at=datetime.now(timezone.utc),
     )
-    db.add_all([question, answer])
     conversation.updated_at = func.now()
+    db.add_all([conversation, question, answer])
     await db.commit()
     return {
         **MessageOut.model_validate(answer).model_dump(),
+        "conversation_id": conversation.id,
         "in_scope": reply.in_scope,
     }
