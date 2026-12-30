@@ -599,3 +599,72 @@ def test_time_since(delta, expected):
     now = datetime(2026, 12, 30, tzinfo=timezone.utc)
 
     assert time_since(now - delta, now) == expected
+
+
+def _set_active(client, user, kb_id, is_active):
+    return client.patch(
+        f"/knowledge-bases/{kb_id}",
+        headers=user.headers,
+        json={"is_active": is_active},
+    )
+
+
+def _kb_names(client, user, query=""):
+    response = client.get(f"/knowledge-bases{query}", headers=user.headers)
+    return [kb["name"] for kb in response.json()]
+
+
+def test_new_knowledge_base_is_active(client, people):
+    assert _create_kb(client, people.admin, "Banking").json()["is_active"] is True
+
+
+def test_admins_and_superadmin_toggle_knowledge_bases(client, people):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+
+    off = _set_active(client, people.admin, kb_id, False)
+    on = _set_active(client, people.root, kb_id, True)
+
+    assert (off.status_code, off.json()["is_active"]) == (200, False)
+    assert (on.status_code, on.json()["is_active"]) == (200, True)
+
+
+def test_toggle_rejects_bad_requests(client, people):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+
+    assert _set_active(client, people.member, kb_id, False).status_code == 403
+    assert _set_active(client, people.admin, uuid.uuid4(), False).status_code == 404
+    url = f"/knowledge-bases/{kb_id}"
+    assert client.patch(url, headers=people.admin.headers, json={}).status_code == 422
+
+
+def test_list_filters_by_active_status(client, people):
+    _create_kb(client, people.admin, "Banking")
+    loans = _create_kb(client, people.admin, "Loans").json()["id"]
+    _set_active(client, people.admin, loans, False)
+
+    assert _kb_names(client, people.admin) == ["banking", "loans"]
+    assert _kb_names(client, people.admin, "?is_active=true") == ["banking"]
+    assert _kb_names(client, people.admin, "?is_active=false") == ["loans"]
+
+
+def test_only_active_knowledge_bases_reach_the_ai(client, people, ai):
+    _create_kb(client, people.admin, "Banking", "Bank accounts")
+    loans = _create_kb(client, people.admin, "Loans").json()["id"]
+    _set_active(client, people.admin, loans, False)
+
+    _ask(client, people.member)
+
+    instructions = ai.calls[0][0]
+    assert "- banking: Bank accounts" in instructions
+    assert "loans" not in instructions
+
+
+def test_no_active_knowledge_bases_asks_to_contact_admin(client, people, ai):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+    _set_active(client, people.admin, kb_id, False)
+
+    response = _ask(client, people.member)
+
+    assert response.status_code == 503
+    assert "Please contact admin" in response.json()["detail"]
+    assert ai.calls == []

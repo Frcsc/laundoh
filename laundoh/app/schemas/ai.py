@@ -20,8 +20,13 @@ class KnowledgeBaseOut(BaseModel):
     id: uuid.UUID
     name: str
     description: str | None
+    is_active: bool
     created_by_id: uuid.UUID
     created_at: datetime
+
+
+class KnowledgeBaseUpdate(BaseModel):
+    is_active: bool
 
 
 class ConversationOut(BaseModel):

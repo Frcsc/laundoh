@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from app.schemas.ai import (
     ConversationOut,
     KnowledgeBaseCreate,
     KnowledgeBaseOut,
+    KnowledgeBaseUpdate,
     MessageCreate,
     MessageOut,
 )
@@ -73,9 +74,34 @@ async def create_knowledge_base(
 async def list_knowledge_bases(
     db: Annotated[AsyncSession, Depends(get_db)],
     admin: Annotated[User, Depends(get_current_admin)],
+    is_active: Annotated[bool | None, Query()] = None,
 ):
-    result = await db.scalars(select(KnowledgeBase).order_by(KnowledgeBase.name))
-    return result.all()
+    query = select(KnowledgeBase).order_by(KnowledgeBase.name)
+    if is_active is not None:
+        query = query.filter_by(is_active=is_active)
+    return (await db.scalars(query)).all()
+
+
+@router.patch(
+    "/knowledge-bases/{knowledge_base_id}",
+    response_model=KnowledgeBaseOut,
+    tags=["knowledge bases"],
+)
+async def update_knowledge_base(
+    knowledge_base_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    admin: Annotated[User, Depends(get_current_admin)],
+    payload: Annotated[KnowledgeBaseUpdate, Body(...)],
+):
+    knowledge_base = await db.get(KnowledgeBase, knowledge_base_id)
+    if knowledge_base is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
+        )
+    knowledge_base.is_active = payload.is_active
+    await db.commit()
+    await db.refresh(knowledge_base)
+    return knowledge_base
 
 
 @router.get("/ai/conversations", response_model=list[ConversationOut], tags=["ai"])
@@ -164,7 +190,9 @@ async def ask_question(
             "in_scope": False,
         }
 
-    knowledge_bases = (await db.scalars(select(KnowledgeBase))).all()
+    knowledge_bases = (
+        await db.scalars(select(KnowledgeBase).filter_by(is_active=True))
+    ).all()
     if not knowledge_bases:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
