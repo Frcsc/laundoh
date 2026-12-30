@@ -126,6 +126,8 @@ Before any text reaches an AI (moderation included), emails, card numbers and IB
    {"content": "And a current account?", "conversation_id": "<id>"}
    ```
 
+Knowledge bases are active when created, and the AI only uses active ones. Admins can switch one off or on with `PATCH /knowledge-bases/{id}` and `{"is_active": false}`. `GET /knowledge-bases` lists all of them; add `?is_active=true` or `?is_active=false` to filter.
+
 `GET /ai/conversations` lists a user's conversations, and `GET /ai/conversations/{id}` shows one with its messages.
 
 Until at least one knowledge base exists, questions return `503` and ask the user to contact admin. Users only see their own conversations.
