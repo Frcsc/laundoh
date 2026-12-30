@@ -24,7 +24,6 @@ from app.schemas.ai import (
     MessageOut,
 )
 from app.services.ai import (
-    REFUSAL,
     AIService,
     AIServiceError,
     OpenAIModerator,
@@ -32,6 +31,7 @@ from app.services.ai import (
     get_ai_service,
     get_moderator,
 )
+from app.services.pii import clean
 
 router = APIRouter()
 
@@ -136,7 +136,8 @@ async def ask_question(
         conversation = Conversation(id=uuid.uuid4(), user_id=user.id)
     await db.commit()
 
-    moderation = await moderator.check(payload.content) if moderator else None
+    cleaned_question = clean(payload.content)
+    moderation = await moderator.check(cleaned_question) if moderator else None
     question = Message(
         conversation_id=conversation.id,
         role="user",
@@ -150,8 +151,9 @@ async def ask_question(
         refusal = Message(
             conversation_id=conversation.id,
             role="assistant",
-            content=REFUSAL,
+            content=settings.AI_REFUSAL_MESSAGE,
             created_at=datetime.now(timezone.utc),
+            moderation_flagged=True,
         )
         conversation.updated_at = func.now()
         db.add_all([conversation, question, refusal])
@@ -168,22 +170,27 @@ async def ask_question(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No knowledge bases have been set up yet. Please contact admin",
         )
+    previous_message_at = await db.scalar(
+        select(func.max(Message.created_at)).filter_by(conversation_id=conversation.id)
+    )
     recent = await db.scalars(
         select(Message)
         .filter_by(conversation_id=conversation.id)
+        .filter(Message.moderation_flagged.is_not(True))
         .order_by(Message.created_at.desc())
         .limit(settings.AI_HISTORY_LIMIT)
     )
     messages = [
-        {"role": message.role, "content": message.content}
+        {"role": message.role, "content": clean(message.content)}
         for message in reversed(recent.all())
     ]
-    messages.append({"role": "user", "content": payload.content})
+    messages.append({"role": "user", "content": cleaned_question})
 
     await db.commit()
 
+    instructions = build_instructions(knowledge_bases, asked_at, previous_message_at)
     try:
-        reply = await ai.answer(build_instructions(knowledge_bases), messages)
+        reply = await ai.answer(instructions, messages)
     except AIServiceError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
