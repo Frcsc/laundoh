@@ -25,6 +25,9 @@ class GlobalSettings(BaseSettings):
     ANTHROPIC_MODEL: str = "claude-haiku-5-5"
     AI_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=16)
     AI_HISTORY_LIMIT: int = Field(default=20, ge=0)
+    AI_REFUSAL_MESSAGE: str = Field(
+        default="I can't help with that request.", min_length=1
+    )
 
 
 class ProdSettings(GlobalSettings):

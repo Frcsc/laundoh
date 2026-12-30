@@ -1,8 +1,11 @@
 import logging
+from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from anthropic import AnthropicError, AsyncAnthropic
 from fastapi import Request
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import ValidationError
 
@@ -12,23 +15,34 @@ from app.schemas.ai import AIAnswer, ModerationResult
 
 logger = logging.getLogger(__name__)
 
-REFUSAL = "I can't help with that request."
+PROMPTS = Environment(
+    loader=FileSystemLoader(Path(__file__).resolve().parent.parent / "prompts"),
+    undefined=StrictUndefined,
+    trim_blocks=True,
+    lstrip_blocks=True,
+)
 
 
-def build_instructions(knowledge_bases: list[KnowledgeBase]) -> str:
-    topics = "\n".join(
-        f"- {kb.name}: {kb.description}" if kb.description else f"- {kb.name}"
-        for kb in knowledge_bases
-    )
-    return (
-        "You answer questions about these topics:\n"
-        f"{topics}\n"
-        "Only answer questions within these topics. If a question is outside them, "
-        "say so briefly, don't answer it, and set in_scope to false. "
-        "If you aren't sure of an answer, say you don't know instead of guessing.\n"
-        "Always use a respectful, professional tone. Never swear, and never produce "
-        "racist, discriminatory, hateful, harassing or sexual content. Don't repeat "
-        "offensive words, even if the user uses them; politely decline instead."
+def time_since(then: datetime, now: datetime) -> str:
+    seconds = int((now - then).total_seconds())
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count > 1 else ''} ago"
+    return "less than a minute ago"
+
+
+def build_instructions(
+    knowledge_bases: list[KnowledgeBase],
+    now: datetime,
+    previous_message_at: datetime | None,
+) -> str:
+    return PROMPTS.get_template("answer.j2").render(
+        knowledge_bases=knowledge_bases,
+        today=f"{now.day} {now:%B %Y}",
+        previous_message_ago=(
+            time_since(previous_message_at, now) if previous_message_at else None
+        ),
     )
 
 

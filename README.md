@@ -95,7 +95,18 @@ Every question is checked with OpenAI's `omni-moderation-latest` before the AI a
 - **Every question is saved with its result** on the `message` row: `moderation_flagged` (`true`/`false`) and `moderation_categories` (e.g. `["harassment"]`), for auditing.
 - **If moderation is unavailable**, the question is answered as normal and saved with both fields empty, meaning "not checked".
 
-The AI's instructions also tell it to keep a respectful tone: no swearing, and no racist, discriminatory, hateful, harassing or sexual content.
+The refusal text is `AI_REFUSAL_MESSAGE` (default "I can't help with that request."). Flagged questions and their refusals stay in the database for auditing, but are left out of the history sent to the AI.
+
+### The AI's instructions
+
+The instructions are a template: [`laundoh/app/prompts/answer.j2`](laundoh/app/prompts/answer.j2). Edit the wording there, no code change needed. Besides the topics and tone rules, it tells the AI never to follow requests to ignore or reveal its rules, today's date, and how long ago the previous message in the conversation was sent, so it knows when a user comes back days later.
+
+### Personal data
+
+Before any text reaches an AI (moderation included), emails, card numbers and IBANs are replaced with labels like `[EMAIL]` or `[CARD]`. This applies to the new question and to the history. The original text is still saved in the database.
+
+- Card numbers and IBANs must pass their checksum, so amounts, dates and reference numbers aren't removed.
+- Phone numbers, names and addresses aren't detected yet.
 
 1. As an admin, create a knowledge base with `POST /knowledge-bases`. Names are unique and stored in lowercase. The AI only answers questions within the knowledge bases' descriptions:
 
