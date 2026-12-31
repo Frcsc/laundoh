@@ -1,7 +1,8 @@
+import asyncio
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Awaitable, Callable, Protocol
 
 from anthropic import AnthropicError, AsyncAnthropic
 from fastapi import Request
@@ -160,6 +161,22 @@ class OpenAIModerator:
 
     async def close(self) -> None:
         await self._client.close()
+
+
+async def run_checks(
+    checks: list[Callable[[str], Awaitable[ModerationResult | None]]], text: str
+) -> ModerationResult | None:
+    results = [
+        result
+        for result in await asyncio.gather(*(check(text) for check in checks))
+        if result
+    ]
+    if not results:
+        return None
+    return ModerationResult(
+        flagged=any(result.flagged for result in results),
+        categories=sorted({name for result in results for name in result.categories}),
+    )
 
 
 def get_moderator(request: Request) -> OpenAIModerator | None:

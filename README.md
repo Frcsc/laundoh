@@ -95,6 +95,8 @@ Every question is checked with OpenAI's `omni-moderation-latest` before the AI a
 - **Every question is saved with its result** on the `message` row: `moderation_flagged` (`true`/`false`) and `moderation_categories` (e.g. `["harassment"]`), for auditing.
 - **If moderation is unavailable**, the question is answered as normal and saved with both fields empty, meaning "not checked".
 
+**Answers are checked too.** After the AI answers, the answer goes through the same moderation check (with personal data removed first). If it's flagged, the user gets the refusal message with `in_scope: false`; the AI's original answer is kept in the hidden `original_content` column for auditing and never shown. Every answer is linked to its question by `reply_to_id` (enforced by the database: one answer per question), and `in_history` decides whether a message is sent to the AI as history. Checks run at the same time (in parallel), so adding more later won't add their full time to every answer.
+
 The refusal text is `AI_REFUSAL_MESSAGE` (default "I can't help with that request."). Flagged questions and their refusals stay in the database for auditing, but are left out of the history sent to the AI.
 
 ### The AI's instructions

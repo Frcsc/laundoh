@@ -31,6 +31,7 @@ from app.services.ai import (
     build_instructions,
     get_ai_service,
     get_moderator,
+    run_checks,
 )
 from app.services.pii import clean
 
@@ -165,21 +166,23 @@ async def ask_question(
     cleaned_question = clean(payload.content)
     moderation = await moderator.check(cleaned_question) if moderator else None
     question = Message(
-        conversation_id=conversation.id,
+        conversation=conversation,
         role="user",
         content=payload.content,
         created_at=asked_at,
         moderation_flagged=moderation.flagged if moderation else None,
         moderation_categories=moderation.categories if moderation else None,
+        in_history=not (moderation and moderation.flagged),
     )
 
     if moderation and moderation.flagged:
         refusal = Message(
-            conversation_id=conversation.id,
+            conversation=conversation,
             role="assistant",
             content=settings.AI_REFUSAL_MESSAGE,
             created_at=datetime.now(timezone.utc),
-            moderation_flagged=True,
+            reply_to=question,
+            in_history=False,
         )
         conversation.updated_at = func.now()
         db.add_all([conversation, question, refusal])
@@ -203,8 +206,7 @@ async def ask_question(
     )
     recent = await db.scalars(
         select(Message)
-        .filter_by(conversation_id=conversation.id)
-        .filter(Message.moderation_flagged.is_not(True))
+        .filter_by(conversation_id=conversation.id, in_history=True)
         .order_by(Message.created_at.desc())
         .limit(settings.AI_HISTORY_LIMIT)
     )
@@ -225,11 +227,19 @@ async def ask_question(
             detail="The AI service is unavailable, please try again later",
         )
 
+    answer_checks = [moderator.check] if moderator else []
+    answer_check = await run_checks(answer_checks, clean(reply.answer))
+    answer_flagged = bool(answer_check and answer_check.flagged)
+
     answer = Message(
-        conversation_id=conversation.id,
+        conversation=conversation,
         role="assistant",
-        content=reply.answer,
+        content=settings.AI_REFUSAL_MESSAGE if answer_flagged else reply.answer,
+        original_content=reply.answer if answer_flagged else None,
         created_at=datetime.now(timezone.utc),
+        reply_to=question,
+        moderation_flagged=answer_check.flagged if answer_check else None,
+        moderation_categories=answer_check.categories if answer_check else None,
     )
     conversation.updated_at = func.now()
     db.add_all([conversation, question, answer])
@@ -237,5 +247,5 @@ async def ask_question(
     return {
         **MessageOut.model_validate(answer).model_dump(),
         "conversation_id": conversation.id,
-        "in_scope": reply.in_scope,
+        "in_scope": False if answer_flagged else reply.in_scope,
     }
