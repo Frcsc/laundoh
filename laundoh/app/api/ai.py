@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from app.schemas.ai import (
     ConversationOut,
     KnowledgeBaseCreate,
     KnowledgeBaseOut,
+    KnowledgeBaseUpdate,
     MessageCreate,
     MessageOut,
 )
@@ -30,6 +31,7 @@ from app.services.ai import (
     build_instructions,
     get_ai_service,
     get_moderator,
+    run_checks,
 )
 from app.services.pii import clean
 
@@ -73,9 +75,34 @@ async def create_knowledge_base(
 async def list_knowledge_bases(
     db: Annotated[AsyncSession, Depends(get_db)],
     admin: Annotated[User, Depends(get_current_admin)],
+    is_active: Annotated[bool | None, Query()] = None,
 ):
-    result = await db.scalars(select(KnowledgeBase).order_by(KnowledgeBase.name))
-    return result.all()
+    query = select(KnowledgeBase).order_by(KnowledgeBase.name)
+    if is_active is not None:
+        query = query.filter_by(is_active=is_active)
+    return (await db.scalars(query)).all()
+
+
+@router.patch(
+    "/knowledge-bases/{knowledge_base_id}",
+    response_model=KnowledgeBaseOut,
+    tags=["knowledge bases"],
+)
+async def update_knowledge_base(
+    knowledge_base_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    admin: Annotated[User, Depends(get_current_admin)],
+    payload: Annotated[KnowledgeBaseUpdate, Body(...)],
+):
+    knowledge_base = await db.get(KnowledgeBase, knowledge_base_id)
+    if knowledge_base is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
+        )
+    knowledge_base.is_active = payload.is_active
+    await db.commit()
+    await db.refresh(knowledge_base)
+    return knowledge_base
 
 
 @router.get("/ai/conversations", response_model=list[ConversationOut], tags=["ai"])
@@ -139,21 +166,23 @@ async def ask_question(
     cleaned_question = clean(payload.content)
     moderation = await moderator.check(cleaned_question) if moderator else None
     question = Message(
-        conversation_id=conversation.id,
+        conversation=conversation,
         role="user",
         content=payload.content,
         created_at=asked_at,
         moderation_flagged=moderation.flagged if moderation else None,
         moderation_categories=moderation.categories if moderation else None,
+        in_history=not (moderation and moderation.flagged),
     )
 
     if moderation and moderation.flagged:
         refusal = Message(
-            conversation_id=conversation.id,
+            conversation=conversation,
             role="assistant",
             content=settings.AI_REFUSAL_MESSAGE,
             created_at=datetime.now(timezone.utc),
-            moderation_flagged=True,
+            reply_to=question,
+            in_history=False,
         )
         conversation.updated_at = func.now()
         db.add_all([conversation, question, refusal])
@@ -164,7 +193,9 @@ async def ask_question(
             "in_scope": False,
         }
 
-    knowledge_bases = (await db.scalars(select(KnowledgeBase))).all()
+    knowledge_bases = (
+        await db.scalars(select(KnowledgeBase).filter_by(is_active=True))
+    ).all()
     if not knowledge_bases:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -175,8 +206,7 @@ async def ask_question(
     )
     recent = await db.scalars(
         select(Message)
-        .filter_by(conversation_id=conversation.id)
-        .filter(Message.moderation_flagged.is_not(True))
+        .filter_by(conversation_id=conversation.id, in_history=True)
         .order_by(Message.created_at.desc())
         .limit(settings.AI_HISTORY_LIMIT)
     )
@@ -197,11 +227,19 @@ async def ask_question(
             detail="The AI service is unavailable, please try again later",
         )
 
+    answer_checks = [moderator.check] if moderator else []
+    answer_check = await run_checks(answer_checks, clean(reply.answer))
+    answer_flagged = bool(answer_check and answer_check.flagged)
+
     answer = Message(
-        conversation_id=conversation.id,
+        conversation=conversation,
         role="assistant",
-        content=reply.answer,
+        content=settings.AI_REFUSAL_MESSAGE if answer_flagged else reply.answer,
+        original_content=reply.answer if answer_flagged else None,
         created_at=datetime.now(timezone.utc),
+        reply_to=question,
+        moderation_flagged=answer_check.flagged if answer_check else None,
+        moderation_categories=answer_check.categories if answer_check else None,
     )
     conversation.updated_at = func.now()
     db.add_all([conversation, question, answer])
@@ -209,5 +247,5 @@ async def ask_question(
     return {
         **MessageOut.model_validate(answer).model_dump(),
         "conversation_id": conversation.id,
-        "in_scope": reply.in_scope,
+        "in_scope": False if answer_flagged else reply.in_scope,
     }

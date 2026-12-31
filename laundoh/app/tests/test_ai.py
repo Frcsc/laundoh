@@ -8,6 +8,7 @@ from anthropic import AnthropicError
 from openai import OpenAIError
 from pydantic import SecretStr
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api import ai as ai_api
 from app.core.config import get_db
@@ -23,6 +24,7 @@ from app.services.ai import (
     create_ai_service,
     get_ai_service,
     get_moderator,
+    run_checks,
     time_since,
 )
 from app.tests.test_admin import (  # noqa: F401
@@ -42,12 +44,14 @@ class FakeAI:
         self.calls = []
         self.fail = False
         self.in_scope = True
+        self.reply = None
 
     async def answer(self, instructions, messages):
         self.calls.append((instructions, messages))
         if self.fail:
             raise AIServiceError
-        return AIAnswer(answer=f"answer {len(self.calls)}", in_scope=self.in_scope)
+        text = self.reply or f"answer {len(self.calls)}"
+        return AIAnswer(answer=text, in_scope=self.in_scope)
 
 
 class FakeModerator:
@@ -57,6 +61,8 @@ class FakeModerator:
 
     async def check(self, text):
         self.texts.append(text)
+        if "HARMFUL" in text:
+            return ModerationResult(flagged=True, categories=["violence"])
         return self.result
 
 
@@ -437,7 +443,9 @@ def test_flagged_question_is_refused_saved_and_marked(
     )
     assert question.moderation_categories == ["harassment"]
     assert refusal.role == "assistant"
-    assert refusal.moderation_flagged is True
+    assert refusal.moderation_flagged is None
+    assert refusal.reply_to_id == question.id
+    assert (question.in_history, refusal.in_history) == (False, False)
 
 
 def test_clean_question_is_saved_as_checked(client, people, ai, conversation_id):
@@ -445,7 +453,7 @@ def test_clean_question_is_saved_as_checked(client, people, ai, conversation_id)
 
     question, answer = _saved_messages(client, conversation_id)
     assert (question.moderation_flagged, question.moderation_categories) == (False, [])
-    assert answer.moderation_flagged is None
+    assert (answer.moderation_flagged, answer.moderation_categories) == (False, [])
 
 
 def test_question_is_answered_and_saved_unchecked_when_moderation_is_down(
@@ -544,7 +552,12 @@ def test_personal_data_is_removed_before_any_ai_but_saved_in_full(
     _ask(client, people.member, conversation_id, "Email me at jane@example.com")
     _ask(client, people.member, conversation_id, "Card 4111 1111 1111 1111 blocked")
 
-    assert moderator.texts == ["Email me at [EMAIL]", "Card [CARD] blocked"]
+    assert moderator.texts == [
+        "Email me at [EMAIL]",
+        "answer 1",
+        "Card [CARD] blocked",
+        "answer 2",
+    ]
     assert [m["content"] for m in ai.calls[1][1]] == [
         "Email me at [EMAIL]",
         "answer 1",
@@ -599,3 +612,226 @@ def test_time_since(delta, expected):
     now = datetime(2026, 12, 30, tzinfo=timezone.utc)
 
     assert time_since(now - delta, now) == expected
+
+
+def _set_active(client, user, kb_id, is_active):
+    return client.patch(
+        f"/knowledge-bases/{kb_id}",
+        headers=user.headers,
+        json={"is_active": is_active},
+    )
+
+
+def _kb_names(client, user, query=""):
+    response = client.get(f"/knowledge-bases{query}", headers=user.headers)
+    return [kb["name"] for kb in response.json()]
+
+
+def test_new_knowledge_base_is_active(client, people):
+    assert _create_kb(client, people.admin, "Banking").json()["is_active"] is True
+
+
+def test_admins_and_superadmin_toggle_knowledge_bases(client, people):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+
+    off = _set_active(client, people.admin, kb_id, False)
+    on = _set_active(client, people.root, kb_id, True)
+
+    assert (off.status_code, off.json()["is_active"]) == (200, False)
+    assert (on.status_code, on.json()["is_active"]) == (200, True)
+
+
+def test_toggle_rejects_bad_requests(client, people):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+
+    assert _set_active(client, people.member, kb_id, False).status_code == 403
+    assert _set_active(client, people.admin, uuid.uuid4(), False).status_code == 404
+    url = f"/knowledge-bases/{kb_id}"
+    assert client.patch(url, headers=people.admin.headers, json={}).status_code == 422
+
+
+def test_list_filters_by_active_status(client, people):
+    _create_kb(client, people.admin, "Banking")
+    loans = _create_kb(client, people.admin, "Loans").json()["id"]
+    _set_active(client, people.admin, loans, False)
+
+    assert _kb_names(client, people.admin) == ["banking", "loans"]
+    assert _kb_names(client, people.admin, "?is_active=true") == ["banking"]
+    assert _kb_names(client, people.admin, "?is_active=false") == ["loans"]
+
+
+def test_only_active_knowledge_bases_reach_the_ai(client, people, ai):
+    _create_kb(client, people.admin, "Banking", "Bank accounts")
+    loans = _create_kb(client, people.admin, "Loans").json()["id"]
+    _set_active(client, people.admin, loans, False)
+
+    _ask(client, people.member)
+
+    instructions = ai.calls[0][0]
+    assert "- banking: Bank accounts" in instructions
+    assert "loans" not in instructions
+
+
+def test_no_active_knowledge_bases_asks_to_contact_admin(client, people, ai):
+    kb_id = _create_kb(client, people.admin, "Banking").json()["id"]
+    _set_active(client, people.admin, kb_id, False)
+
+    response = _ask(client, people.member)
+
+    assert response.status_code == 503
+    assert "Please contact admin" in response.json()["detail"]
+    assert ai.calls == []
+
+
+def test_flagged_answer_is_replaced_and_kept_for_audit(
+    client, people, ai, conversation_id
+):
+    ai.reply = "Some HARMFUL answer"
+
+    response = _ask(client, people.member, conversation_id, "Normal question?")
+
+    assert response.status_code == 201
+    assert response.json()["content"] == "I can't help with that request."
+    assert response.json()["in_scope"] is False
+    question, answer = _saved_messages(client, conversation_id)
+    assert question.moderation_flagged is False
+    assert answer.content == "I can't help with that request."
+    assert answer.original_content == "Some HARMFUL answer"
+    assert (answer.moderation_flagged, answer.moderation_categories) == (
+        True,
+        ["violence"],
+    )
+    shown = _messages(client, people.member, conversation_id)
+    assert "HARMFUL" not in str(shown)
+    assert "original_content" not in shown[1]
+
+
+def test_answer_check_receives_cleaned_answer(
+    client, people, ai, moderator, conversation_id
+):
+    ai.reply = "Write to jane@example.com"
+
+    response = _ask(client, people.member, conversation_id)
+
+    assert moderator.texts[-1] == "Write to [EMAIL]"
+    assert response.json()["content"] == "Write to jane@example.com"
+
+
+def test_answer_is_returned_unchecked_when_moderation_is_down(
+    client, people, ai, moderator, conversation_id
+):
+    moderator.result = None
+
+    response = _ask(client, people.member, conversation_id)
+
+    assert response.json()["content"] == "answer 1"
+    _, answer = _saved_messages(client, conversation_id)
+    assert (answer.moderation_flagged, answer.original_content) == (None, None)
+
+
+def test_flagged_answer_stays_in_history_as_the_refusal(
+    client, people, ai, conversation_id
+):
+    ai.reply = "Some HARMFUL answer"
+    _ask(client, people.member, conversation_id, "First?")
+    ai.reply = None
+    _ask(client, people.member, conversation_id, "Second?")
+
+    assert ai.calls[1][1] == [
+        {"role": "user", "content": "First?"},
+        {"role": "assistant", "content": "I can't help with that request."},
+        {"role": "user", "content": "Second?"},
+    ]
+
+
+def test_run_checks_runs_checks_at_the_same_time():
+    started = []
+    both_started = asyncio.Event()
+
+    def make_check(name, result):
+        async def check(text):
+            started.append(name)
+            if len(started) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1)
+            return result
+
+        return check
+
+    checks = [
+        make_check("a", ModerationResult(flagged=False, categories=[])),
+        make_check("b", ModerationResult(flagged=True, categories=["hate"])),
+    ]
+
+    result = asyncio.run(run_checks(checks, "text"))
+
+    assert result == ModerationResult(flagged=True, categories=["hate"])
+
+
+def test_run_checks_returns_none_when_nothing_was_checked():
+    async def unavailable(text):
+        return None
+
+    assert asyncio.run(run_checks([], "text")) is None
+    assert asyncio.run(run_checks([unavailable], "text")) is None
+
+
+def test_each_answer_is_linked_to_its_question(client, people, ai, conversation_id):
+    _ask(client, people.member, conversation_id, "First?")
+    _ask(client, people.member, conversation_id, "Second?")
+
+    q1, a1, q2, a2 = _saved_messages(client, conversation_id)
+    assert (q1.reply_to_id, q2.reply_to_id) == (None, None)
+    assert (a1.reply_to_id, a2.reply_to_id) == (q1.id, q2.id)
+    assert all(m.in_history for m in (q1, a1, q2, a2))
+
+
+def test_flagged_answer_stays_in_history(client, people, ai, conversation_id):
+    ai.reply = "Some HARMFUL answer"
+
+    _ask(client, people.member, conversation_id)
+
+    question, answer = _saved_messages(client, conversation_id)
+    assert (question.in_history, answer.in_history) == (True, True)
+    assert answer.reply_to_id == question.id
+
+
+def _insert(client, *messages):
+    async def insert(session):
+        session.add_all(messages)
+        await session.commit()
+
+    _run(client, insert)
+
+
+def test_database_requires_answers_to_reply_to_a_question(client, conversation_id):
+    answer = Message(
+        conversation_id=uuid.UUID(conversation_id), role="assistant", content="x"
+    )
+
+    with pytest.raises(IntegrityError, match="ck_message_reply_to_matches_role"):
+        _insert(client, answer)
+
+
+def test_database_rejects_questions_that_reply_to_something(client, conversation_id):
+    conversation = uuid.UUID(conversation_id)
+    first = Message(conversation_id=conversation, role="user", content="a")
+    second = Message(conversation_id=conversation, role="user", content="b")
+    second.reply_to = first
+
+    with pytest.raises(IntegrityError, match="ck_message_reply_to_matches_role"):
+        _insert(client, first, second)
+
+
+def test_database_allows_one_answer_per_question(client, conversation_id):
+    conversation = uuid.UUID(conversation_id)
+    question = Message(conversation_id=conversation, role="user", content="q")
+    answers = [
+        Message(conversation_id=conversation, role="assistant", content=text)
+        for text in ("a", "b")
+    ]
+    for answer in answers:
+        answer.reply_to = question
+
+    with pytest.raises(IntegrityError, match="uq_message_reply_to_id"):
+        _insert(client, question, *answers)
