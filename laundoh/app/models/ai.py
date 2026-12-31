@@ -10,7 +10,7 @@ from sqlalchemy import (
     Text,
     true,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_models import BaseModel
 
@@ -37,12 +37,23 @@ class Message(BaseModel):
     __tablename__ = "message"
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversation.id"))
+    conversation: Mapped["Conversation"] = relationship()
     role: Mapped[str] = mapped_column(String)
     content: Mapped[str] = mapped_column(Text)
+    original_content: Mapped[str | None] = mapped_column(Text)
     moderation_flagged: Mapped[bool | None] = mapped_column(Boolean)
     moderation_categories: Mapped[list[str] | None] = mapped_column(JSON)
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("message.id"), unique=True
+    )
+    reply_to: Mapped["Message | None"] = relationship(remote_side="Message.id")
+    in_history: Mapped[bool] = mapped_column(Boolean, server_default=true())
 
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')", name="role"),
+        CheckConstraint(
+            "(role = 'assistant') = (reply_to_id IS NOT NULL)",
+            name="reply_to_matches_role",
+        ),
         Index("ix_message_conversation_id_created_at", "conversation_id", "created_at"),
     )
